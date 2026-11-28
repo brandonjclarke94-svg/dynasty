@@ -1818,6 +1818,38 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV}){
 // a little over half: depth and upside, not points you'll use).
 function nextPicks(dr, picksMade, slot){ if(!dr || !slot) return []; const n = (dr.settings&&dr.settings.teams)||0, R = (dr.settings&&dr.settings.rounds)||0, snake = dr.type!=='linear', reversal = (dr.settings&&dr.settings.reversal_round)||0; if(!n||!R) return [];
   const out = []; for(let r=1;r<=R;r++){ let rev = snake && r%2===0; if(snake && reversal && r>=reversal) rev = !rev; const inR = rev ? n+1-slot : slot, no = (r-1)*n + inR; if(no > picksMade) out.push({no, r, inR}); } return out; }
+
+// How the pre-season board played out: wherever our own projection and the experts' consensus disagreed a lot on a player
+// (one had him at least 1.5x as high at his position, 5+ spots apart, inside the top 30 QB / 50 RB / 60 WR / 24 TE),
+// who ended up closer to where he actually ranks this season so far (points above replacement in your scoring, so games
+// missed count). Position ranks, so consensus's 1QB-style overall order doesn't skew the superflex comparison.
+function PreReview({rows, players, cfg, season, onOpen}){
+  const R = useMemo(()=>{ if(!rows.some(r=>r.st && r.st.cons)) return null;
+    const byK = Object.fromEntries(players.map(p=>[p.k, p])), line = k => byK[k] && byK[k].s ? seasonPts(byK[k].s[season], byK[k].pos, cfg) : null;
+    const cands = []; players.forEach(p=>{ const l = line(p.k); if(l && l.g>=3) cands.push({pos:p.pos, ppg:l.ppg}); }); if(cands.length<100) return null;
+    const RL = replacement(cands, cfg).R, act = {}, gp = {}; players.forEach(p=>{ const l = line(p.k); act[p.k] = l ? Math.max(0, l.pts - RL[p.pos]*l.g) : 0; gp[p.k] = +((p.s||{})[season]||[])[0]||0; });
+    const ourPR = {}, actPR = {}, n1 = {}, n2 = {};
+    [...rows].sort((a,b)=>((b.st&&b.st.own)??b.v)-((a.st&&a.st.own)??a.v)).forEach(r=>{ n1[r.pos] = (n1[r.pos]||0)+1; ourPR[r.k] = n1[r.pos]; });
+    [...rows].sort((a,b)=>act[b.k]-act[a.k]).forEach(r=>{ n2[r.pos] = (n2[r.pos]||0)+1; actPR[r.k] = act[r.k]>0 ? n2[r.pos] : null; });
+    const lim = {QB:30, RB:50, WR:60, TE:24}, out = [];
+    rows.forEach(r=>{ const c = r.st && r.st.cons; if(!c || !c.pr) return; const o = ourPR[r.k], cp = c.pr;
+      if(Math.min(o, cp) > lim[r.pos] || Math.abs(o-cp) < 5 || Math.max(o,cp)/Math.min(o,cp) < 1.5) return;
+      const a = actPR[r.k] || 150, eo = Math.abs(Math.log(a/o)), ec = Math.abs(Math.log(a/cp));
+      out.push({r, o, c:cp, a:actPR[r.k], g:gp[r.k], us:eo<ec, higher:o<cp, big:Math.min(o,cp)}); });
+    out.sort((x,y)=>x.big-y.big); const wk = Math.max(0, ...Object.values(gp));
+    return {out, us:out.filter(x=>x.us).length, wk}; }, [rows, players, season]);
+  if(!R || !R.out.length) return null;
+  const item = x => html`<button key=${x.r.k} class="row" onClick=${()=>onOpen(x.r)} style=${{gridTemplateColumns:'minmax(0,1fr) auto'}}><span style=${{minWidth:0}}><div class="nm">${x.r.n}</div>
+      <div class="meta"><span>Ours ${x.r.pos}${x.o}</span><span>Consensus ${x.r.pos}${x.c}</span><span>${x.higher ? 'we were higher' : 'we were lower'}</span></div></span>
+      <span class="mono" style=${{textAlign:'right'}}>${x.a ? x.r.pos+x.a : 'below waiver'}<div class="meta" style=${{justifyContent:'flex-end'}}>${x.g} g</div></span></button>`;
+  const W = R.out.filter(x=>x.us), L = R.out.filter(x=>!x.us);
+  return html`<details class="panel note"><summary><b>How these pre-season ranks played out</b> · ${R.us} of ${R.out.length} big calls ours, ${R.out.length-R.us} consensus</summary>
+    <p class="sub" style=${{marginTop:8}}>Players where our own projection (before the blend) and expert consensus disagreed a lot, and who was closer to where he actually ranks at his position so far this season (points above a waiver player, so missed games count). Right column: where he actually ranks, and games played.</p>
+    <p class="note">Our projection is rebuilt from last season's games without the summer's news (injuries, depth charts, holdouts), which consensus had in hand, so this is a tough test for it: it's why the board now blends the two.</p>
+    <div class="eyebrow" style=${{marginTop:10}}>We were closer (${W.length})</div>${W.map(item)}
+    <div class="eyebrow" style=${{marginTop:10}}>Consensus was closer (${L.length})</div>${L.map(item)}</details>`;
+}
+
 function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   const S0 = useSleeper(), [kind, setKind] = useState(()=>lsGet('dvb.draftKind', null)), [when, setWhen] = useState('now'), [pos, setPos] = useState('ALL'), [q, setQ] = useState('');
   const [sort, setSort] = useState('board'), [hide, setHide] = useState(true), [dr, setDr] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState(null);
@@ -1864,7 +1896,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
       const E0 = D.ecr0 && D.ecr0.season===Sx && D.ecr0.red;
       if(E0){ const curve = {}; POS.forEach(q=>curve[q] = mine.filter(r=>r.pos===q).map(r=>r.v)), posOf = Object.fromEntries(mine.map(r=>[r.k, r.pos]));
         const cp = {}, cpr = {}; Object.entries(E0).filter(([k])=>posOf[k]).sort((a,b)=>a[1]-b[1]).forEach(([k,n])=>{ const q = posOf[k]; cp[q] = (cp[q]||0)+1; cpr[k] = {n, pr:cp[q]}; });
-        mine = mine.map(r=>{ const e = cpr[r.k], cv = e ? (curve[r.pos][e.pr-1]||0) : 0; return {...r, v:0.5*r.v + 0.5*cv, st:{...r.st, own:r.v, cons:e ? {rank:e.n, pos:r.pos+e.pr, v:cv} : null}}; }); }
+        mine = mine.map(r=>{ const e = cpr[r.k], cv = e ? (curve[r.pos][e.pr-1]||0) : 0; return {...r, v:0.5*r.v + 0.5*cv, st:{...r.st, own:r.v, cons:e ? {rank:e.n, pos:r.pos+e.pr, pr:e.pr, v:cv} : null}}; }); }
       const rows = mine.sort((a,b)=>b.v-a.v), pr = {}; rows.forEach((r,i)=>{ r.rank = i+1; pr[r.pos] = (pr[r.pos]||0)+1; r.prank = pr[r.pos]; });
       return {...Bp, rows};
     }catch(e){ console.error(e); return null; } }, [M, players, k, when, JSON.stringify(cfg), D.comps, D.fc]);
@@ -1915,6 +1947,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
       </div></div>` : null}
     <div class="toolbar"><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
       <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
+    ${when==='pre' && k==='redraft' ? html`<${PreReview} rows=${B.rows} players=${players} cfg=${cfg} season=${M.season} onOpen=${onOpen}/>` : null}
     ${forYou ? html`<p class="note">Best for you: value times fit. A player counts in full for the points he adds to your starting lineup; one who'd sit (or only edge out a starter you have) counts as little as 55%, for depth and upside.</p>` : null}
     <div class="panel" style=${{padding:0}}>${rows.map((r,i)=>{ const tb = tiers && (i===0 || tiers[r.k]!==tiers[rows[i-1].k]) && tiers[r.k]<99; const l = r.lines && r.lines[0];
       return html`${tb ? html`<div key=${'t'+r.k} class="eyebrow" style=${{padding:'8px 14px'}}>Tier ${tiers[r.k]}</div>` : null}
