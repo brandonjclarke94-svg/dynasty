@@ -1839,9 +1839,23 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
       // 1.17x (WR), 1.38x (TE); share of the 17 games they played 0.61 / 0.74 / 0.78 / 0.73 (a QB rookie often sits).
       const RKP = {QB:1.07, RB:1.36, WR:1.17, TE:1.38}, RKA = {QB:0.61, RB:0.74, WR:0.78, TE:0.73};
       const Bd = rankAll(ps, {...base, league:'dynasty', ...cx}, t, {});
+      const top50 = a => a.slice().sort((x,y)=>y-x).slice(0,50).reduce((s,x)=>s+x,0), dsc = top50(Bp.rows.map(r=>r.v)) / (top50(Bd.rows.map(r=>r.v))||1);
       const rk = Bd.rows.filter(r=>r.st && r.st.rookie && r.st.ppg>0).map(r=>{ const ppg = r.st.ppg*RKP[r.pos], av = RKA[r.pos], R = Bp.R[r.pos]||0;
-        const v = Math.max(0, ppg - R)*17*av; return {...r, v: v>0.5 ? v : 0.45*Math.min(1, ppg/(R||1)), st:{...r.st, redraft:true, rookieEst:true, ppg, av, R}}; }).filter(r=>r.v>0.5 || (r.dp && r.dp<=100));   // below waiver level: still listed (top-100 picks), as late-round fliers
-      const rows = [...Bp.rows, ...rk].sort((a,b)=>b.v-a.v), pr = {}; rows.forEach((r,i)=>{ r.rank = i+1; pr[r.pos] = (pr[r.pos]||0)+1; r.prank = pr[r.pos]; });
+        const v = 0.9*Math.max(0, ppg - R)*17*av + 0.1*r.v*dsc; return {...r, v: v>0.5 ? v : 0.45*Math.min(1, ppg/(R||1)), st:{...r.st, redraft:true, rookieEst:true, ppg, av, R}}; }).filter(r=>r.v>0.5 || (r.dp && r.dp<=100));   // below waiver level: still listed (top-100 picks), as late-round fliers
+      // Veterans, before week 1: last season's points per game is a fine start, but by itself it misses age and injury risk.
+      // Fitted on pre-season boards 2019-25 (judged on each season's points above replacement): points per game by age
+      // (RBs 28+ about 8% below last year, WRs 30+ 4%, 32+ 11%), expected games by age and position (an older player misses
+      // more), adjusted by games played the last two seasons (0.15 of a game per game missed vs a typical 15), and 10% of
+      // the dynasty value (comparable players, draft capital, the long view). Backtest vs last-season-only: share of the best
+      // possible points drafted in the top 12 / 24 / 60 picks 0.638/0.682/0.724 -> 0.65/0.705/0.744; rank order 0.395 -> 0.465.
+      const AF = {QB:[1.01,1.02,1.02,0.99,0.99,0.98], RB:[1.07,0.99,0.99,0.92,0.92,0.92], WR:[1.03,1.03,1.0,1.0,0.96,0.89], TE:[1.0,1.02,0.99,0.96,0.96,0.96]};
+      const AG = {QB:[0.81,0.78,0.78,0.75,0.75,0.75], RB:[0.8,0.79,0.79,0.75,0.75,0.75], WR:[0.84,0.81,0.81,0.79,0.75,0.75], TE:[0.77,0.77,0.76,0.76,0.76,0.72]};
+      const ab = a => [24,26,28,30,32,99].findIndex(x=>a<x), byD = Object.fromEntries(Bd.rows.map(r=>[r.k, r]));
+      const vet = Bp.rows.map(r=>{ if(r.st==null || r.st.ppg==null || r.ageNow==null) return r; const i = ab(r.ageNow), g1 = Math.min(17, +((r.p.s||{})[Y]||[])[0]||0), g2 = Math.min(17, +((r.p.s||{})[Y-1]||[])[0]||0), avg = g2>0 ? (g1+g2)/2 : g1;
+        const ppg = r.st.ppg*AF[r.pos][i], gms = Math.max(2, Math.min(17, AG[r.pos][i]*17 + 0.15*(avg-15.2))), qb = r.pos==='QB' && r.st.av!=null && r.st.av<1 ? r.st.av : 1;
+        const own = Math.max(0, ppg - (Bp.R[r.pos]||0))*gms*qb, d = byD[r.k] ? byD[r.k].v*dsc : 0;
+        return {...r, v:0.9*own + 0.1*d, st:{...r.st, preProj:{ppg, gms, own, dyn:d}}}; });
+      const rows = [...vet, ...rk].sort((a,b)=>b.v-a.v), pr = {}; rows.forEach((r,i)=>{ r.rank = i+1; pr[r.pos] = (pr[r.pos]||0)+1; r.prank = pr[r.pos]; });
       return {...Bp, rows};
     }catch(e){ console.error(e); return null; } }, [M, players, k, when, JSON.stringify(cfg), D.comps, D.fc]);
   // the league's draft (most relevant: one in progress, else the next one, else the last)
@@ -1872,7 +1886,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   const tiers = forYou ? null : (()=>{ const t = {}; const vs = B.rows.filter(r=>!(hide && taken.has(r.k))).map(r=>r.v); tierCut(vs, 240).forEach((x,i)=>{ const r = B.rows.filter(r=>!(hide && taken.has(r.k)))[i]; if(r) t[r.k] = x; }); return t; })();
   const lab = {redraft:'Redraft', startup:'Startup'}[k];
   return html`<div class="panel"><h2>Draft board</h2>
-      <p class="sub">${k==='redraft' ? 'Season-long values: points above a waiver player this season, in your scoring.' : 'Dynasty values for a startup: every player, long-term, in your scoring.'} ${when==='pre' ? 'Pre-season: as it stood before week 1, without this season\'s games or news.' + (k==='redraft' ? ' Rookies, with no NFL games yet, are estimated from draft capital and how past rookies actually scored.' : '') : 'Today: with everything through this week.'}</p>
+      <p class="sub">${k==='redraft' ? 'Season-long values: points above a waiver player this season, in your scoring.' : 'Dynasty values for a startup: every player, long-term, in your scoring.'} ${when==='pre' ? 'Pre-season: as it stood before week 1, without this season\'s games or news.' + (k==='redraft' ? ' Last season\'s scoring is adjusted for age and recent games missed (older players and those who missed time play fewer games), and rookies are estimated from draft capital and how past rookies scored.' : '') : 'Today: with everything through this week.'}</p>
       <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}>
         <${Seg} label="Draft type" value=${k} onChange=${setK} opts=${[['redraft','Redraft'],['startup','Startup']]}/>
         <${Seg} label="Timing" value=${when} onChange=${setWhen} opts=${[['now','Today'],['pre','Pre-season']]}/>
