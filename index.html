@@ -1855,7 +1855,17 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
         const ppg = r.st.ppg*AF[r.pos][i], gms = Math.max(2, Math.min(17, AG[r.pos][i]*17 + 0.15*(avg-15.2))), qb = r.pos==='QB' && r.st.av!=null && r.st.av<1 ? r.st.av : 1;
         const own = Math.max(0, ppg - (Bp.R[r.pos]||0))*gms*qb, d = byD[r.k] ? byD[r.k].v*dsc : 0;
         return {...r, v:0.9*own + 0.1*d, st:{...r.st, preProj:{ppg, gms, own, dyn:d}}}; });
-      const rows = [...vet, ...rk].sort((a,b)=>b.v-a.v), pr = {}; rows.forEach((r,i)=>{ r.rank = i+1; pr[r.pos] = (pr[r.pos]||0)+1; r.prank = pr[r.pos]; });
+      // Expert consensus (FantasyPros redraft ranks just before week 1), half the weight. Our own projection can't see camp
+      // news, depth charts or new teammates; checked on 2026 so far, consensus ordered the board better past the top
+      // couple of rounds (rank order 0.49 vs our 0.37; top 24 even), and the 50/50 blend kept our top end and most of
+      // consensus's depth (0.45). Consensus is mapped by position rank onto our own values (his position rank in consensus
+      // gets the value of our player at that rank), so the superflex/TE-premium scale stays ours.
+      let mine = [...vet, ...rk].sort((a,b)=>b.v-a.v);
+      const E0 = D.ecr0 && D.ecr0.season===Sx && D.ecr0.red;
+      if(E0){ const curve = {}; POS.forEach(q=>curve[q] = mine.filter(r=>r.pos===q).map(r=>r.v)), posOf = Object.fromEntries(mine.map(r=>[r.k, r.pos]));
+        const cp = {}, cpr = {}; Object.entries(E0).filter(([k])=>posOf[k]).sort((a,b)=>a[1]-b[1]).forEach(([k,n])=>{ const q = posOf[k]; cp[q] = (cp[q]||0)+1; cpr[k] = {n, pr:cp[q]}; });
+        mine = mine.map(r=>{ const e = cpr[r.k], cv = e ? (curve[r.pos][e.pr-1]||0) : 0; return {...r, v:0.5*r.v + 0.5*cv, st:{...r.st, own:r.v, cons:e ? {rank:e.n, pos:r.pos+e.pr, v:cv} : null}}; }); }
+      const rows = mine.sort((a,b)=>b.v-a.v), pr = {}; rows.forEach((r,i)=>{ r.rank = i+1; pr[r.pos] = (pr[r.pos]||0)+1; r.prank = pr[r.pos]; });
       return {...Bp, rows};
     }catch(e){ console.error(e); return null; } }, [M, players, k, when, JSON.stringify(cfg), D.comps, D.fc]);
   // the league's draft (most relevant: one in progress, else the next one, else the last)
@@ -1886,7 +1896,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   const tiers = forYou ? null : (()=>{ const t = {}; const vs = B.rows.filter(r=>!(hide && taken.has(r.k))).map(r=>r.v); tierCut(vs, 240).forEach((x,i)=>{ const r = B.rows.filter(r=>!(hide && taken.has(r.k)))[i]; if(r) t[r.k] = x; }); return t; })();
   const lab = {redraft:'Redraft', startup:'Startup'}[k];
   return html`<div class="panel"><h2>Draft board</h2>
-      <p class="sub">${k==='redraft' ? 'Season-long values: points above a waiver player this season, in your scoring.' : 'Dynasty values for a startup: every player, long-term, in your scoring.'} ${when==='pre' ? 'Pre-season: as it stood before week 1, without this season\'s games or news.' + (k==='redraft' ? ' Last season\'s scoring is adjusted for age and recent games missed (older players and those who missed time play fewer games), and rookies are estimated from draft capital and how past rookies scored.' : '') : 'Today: with everything through this week.'}</p>
+      <p class="sub">${k==='redraft' ? 'Season-long values: points above a waiver player this season, in your scoring.' : 'Dynasty values for a startup: every player, long-term, in your scoring.'} ${when==='pre' ? 'Pre-season: as it stood before week 1, without this season\'s games or news.' + (k==='redraft' ? ' Our projection (last season adjusted for age and games missed; rookies from draft capital) blended 50/50 with expert consensus from before week 1.' : '') : 'Today: with everything through this week.'}</p>
       <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}>
         <${Seg} label="Draft type" value=${k} onChange=${setK} opts=${[['redraft','Redraft'],['startup','Startup']]}/>
         <${Seg} label="Timing" value=${when} onChange=${setWhen} opts=${[['now','Today'],['pre','Pre-season']]}/>
@@ -1909,7 +1919,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
     <div class="panel" style=${{padding:0}}>${rows.map((r,i)=>{ const tb = tiers && (i===0 || tiers[r.k]!==tiers[rows[i-1].k]) && tiers[r.k]<99; const l = r.lines && r.lines[0];
       return html`${tb ? html`<div key=${'t'+r.k} class="eyebrow" style=${{padding:'8px 14px'}}>Tier ${tiers[r.k]}</div>` : null}
       <button key=${r.k} class="row" onClick=${()=>onOpen(r)}><span class="rk">${i+1}</span><span style=${{minWidth:0}}><div class="nm">${r.n}${taken.has(r.k) ? html` <span class="tag">drafted</span>` : null}${forYou && r._f<0.7 ? html` <span class="tag">bench for you</span>` : forYou && have[r.pos]===0 ? html` <span class="tag new">fills ${r.pos}</span>` : null}</div>
-        <div class="meta"><${PosTag} p=${r.pos} n=${r.prank}/><${TeamTag} t=${r.team}/><span>${fmt(r.ageNow,1)}</span>${l ? html`<span>${fmt(l.ppg,1)} ppg</span>` : null}${r.st && r.st.rookieEst ? html`<span>${fmt(r.st.ppg,1)} ppg est.</span><span class="tag rook">Rookie</span>` : null}${r.inj ? html`<span class="tag inj">${r.inj}</span>` : null}</div></span>
+        <div class="meta"><${PosTag} p=${r.pos} n=${r.prank}/><${TeamTag} t=${r.team}/><span>${fmt(r.ageNow,1)}</span>${l ? html`<span>${fmt(l.ppg,1)} ppg</span>` : null}${r.st && r.st.rookieEst ? html`<span>${fmt(r.st.ppg,1)} ppg est.</span><span class="tag rook">Rookie</span>` : null}${r.st && r.st.cons ? html`<span class="ecr" title="Expert consensus before week 1">ECR ${r.st.cons.rank}</span>` : null}${r.inj ? html`<span class="tag inj">${r.inj}</span>` : null}</div></span>
         <span class="mono" style=${{textAlign:'right'}}>${fmtV(r.v)}</span></button>`; })}</div>`;
 }
 
