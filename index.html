@@ -487,6 +487,9 @@ button.row{cursor:pointer}
 .lgtr{display:grid;gap:8px;margin-top:6px}
 .lgt{border:1px solid var(--line);border-radius:10px;padding:9px 11px;display:grid;gap:3px;background:var(--raised)}
 .lgts{font-size:13px;color:var(--ink2)} .lgts b{color:var(--ink)}
+.linkbtn{background:none;border:0;padding:0;color:var(--ink);font:inherit;font-weight:700;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+table.cmp{width:100%;border-collapse:collapse;font-size:13px;font-family:var(--f-body,inherit)}table.cmp td{font-variant-numeric:tabular-nums}table.cmp th,table.cmp td{padding:6px 5px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+table.cmp th,table.cmp td,table.cmp b{font-family:var(--f-body)!important}table.cmp th{font-size:11px;color:var(--muted);font-weight:600}table.cmp td.up{color:var(--good);font-weight:700}table.cmp .note{font-size:11px;margin:0;font-weight:400;color:var(--muted)}
 </style>
 
 <div id="root"></div>
@@ -1261,13 +1264,13 @@ function InjOverride({r, onSave}){
     <div class="controls" style=${{marginTop:8}}><input id="injnote" class="search" placeholder="Source or note (optional)" value=${note} onInput=${e=>setNote(e.target.value)}/>
     <button class="btn primary" disabled=${g===cur && note===((r.ovr&&r.ovr.note)||'')} onClick=${()=>onSave(r.k, g, note)}>Save</button></div></div></div>`;
 }
-function SheetHead({r, M, onClose, starred, onStar, sub}){
+function SheetHead({r, M, onClose, starred, onStar, sub, onCompare}){
   const l = r.lines && r.lines[0];
   return html`<div style=${{display:'flex',justifyContent:'space-between',gap:10,alignItems:'flex-start'}}>
       <div style=${{minWidth:0}}><h2>${r.n}</h2>
         <div class="meta" style=${{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',color:'var(--muted)',fontSize:13,marginTop:6}}><${PosTag} p=${r.pos}/><${TeamTag} t=${r.team}/>${r.inj?html`<span class="tag inj">${r.inj}</span>`:null}${r.moved?html`<span class="tag new">New team</span>`:null}</div></div>
       <div style=${{display:'flex',gap:6,flexShrink:0}}><button class=${'btn iconbtn'+(starred?' on':'')} onClick=${()=>onStar(r.k)} aria-pressed=${String(!!starred)} title=${starred?"Remove from My players":"Add to My players"}>${starred?'★':'☆'}</button>
-      <button class="btn" onClick=${onClose} aria-label="Close">Close</button></div></div>
+      ${onCompare ? html`<button class="btn" onClick=${()=>onCompare(r.k)}>Compare</button>` : null}<button class="btn" onClick=${onClose} aria-label="Close">Close</button></div></div>
     <div class="tiles sheettiles">
       <div class="hero"><span>Value</span><b>${fmt(r.v)}</b><em>${sub}${r.d30!=null && Math.abs(r.d30)>=0.5 ? html` · <span class=${r.d30>0?"up":"dn"}>${r.d30>0?"+":""}${fmt(r.d30)} in 30 days</span>` : null}</em></div>
       <div><span>Rank</span><b>#${r.rank}</b><em>${r.pos}${r.prank}</em></div>
@@ -1440,13 +1443,13 @@ function ValueHistory({r, H}){
     <p class="note" style=${{margin:'4px 0 0'}}>Tap a point. Each point is the board rebuilt from the games played by then; injury news, outlook notes and team changes only count from today.</p></div>`;
 }
 
-function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H}){
+function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H, onCompare}){
   const [adj, setAdj] = useState(r.adj||0);
   useEffect(()=>{ const f = e=>{ if(e.key==='Escape') onClose(); }; window.addEventListener('keydown', f); return ()=>window.removeEventListener('keydown', f); }, []);
   const c = PV[r.pos], st = r.st, S = M.season;
   if(st.redraft) return html`<div class="scrim" onClick=${e=>{ if(e.target===e.currentTarget) onClose(); }}>
    <div class="sheet" role="dialog" aria-modal="true" aria-label=${r.n}>
-    <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} sub=${'rest of season'}/>
+    <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} onCompare=${onCompare} sub=${'rest of season'}/>
     <div class="sec"><span class="eyebrow">Production</span><div class="charts"><${ValueHistory} r=${r} H=${H}/><${PpgChart} r=${r} M=${M}/></div></div>
     <div class="sec"><span class="eyebrow">Situation</span><${RoleVolume} r=${r} M=${M}/><${Situation} r=${r} M=${M} canEdit=${canEdit} onSave=${onOut}/></div>
     <div class="sec"><span class="eyebrow">How the value is built</span>
@@ -1467,7 +1470,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H}
   const maxY = Math.max(...st.yrs.map(y=>y.yv), 1);
   return html`<div class="scrim" onClick=${e=>{ if(e.target===e.currentTarget) onClose(); }}>
    <div class="sheet" role="dialog" aria-modal="true" aria-label=${r.n}>
-    <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} sub=${r.tier===99?'depth':'tier '+r.tier}/>
+    <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} onCompare=${onCompare} sub=${r.tier===99?'depth':'tier '+r.tier}/>
     <p class="note">${fmtSummary(M.cfg)}. ${r.dp ? 'Drafted pick '+r.dp+' overall.' : 'Draft slot unknown.'}${r.ecrRank ? ` Expert consensus #${r.ecrRank} (${r.pos}${r.ecrPos}), for comparison only.` : ''}${r.pubPos ? ` Public trade market (FantasyCalc): ${r.pos}${r.pubPos}, worth ${fmtV(r.pubV)} on this board's scale.` : ''}</p>
     ${r.pubFlag ? html`<p class=${'mktnote '+r.pubFlag}>The board and the public market disagree a lot here: board ${r.pos}${r.prank} (${fmtV(r.v)}), market ${r.pos}${r.pubPos} (${fmtV(r.pubV)}). ${r.pubFlag==='above' ? 'Either the market is missing something the stats show, or it knows something they don\'t (role, injury, age): worth a news check before you buy.' : 'The market likes him more than his production does: a sell candidate, unless there\'s news behind it.'}</p>` : null}
     <div class="sec"><span class="eyebrow">Profile</span><div class="charts"><${ValueHistory} r=${r} H=${H}/><${PpgChart} r=${r} M=${M}/><${CareerChart} r=${r}/></div></div>
@@ -1956,6 +1959,71 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
         <span class="mono" style=${{textAlign:'right'}}>${fmtV(r.v)}</span></button>`; })}</div>`;
 }
 
+// ---------- Compare two players ----------
+// Side by side: today's value, then their careers lined up by NFL season (year 1 next to year 1) or by age, with each
+// season's finish at the position in your scoring, and the past players the comparable-players engine matched each to.
+const CMP_STATS = {QB:[['py','Pass yds/g'],['ptd','Pass TD'],['ry','Rush yds/g']], RB:[['car','Carries/g'],['ry','Rush yds/g'],['tg','Targets/g'],['td','TD']],
+  WR:[['tg','Targets/g'],['rec','Rec/g'],['recy','Yds/g'],['rectd','TD']], TE:[['tg','Targets/g'],['rec','Rec/g'],['recy','Yds/g'],['rectd','TD']]};
+function finishes(players, cfg){ const by = {}; players.forEach(p=>Object.keys(p.s||{}).forEach(y=>{ const l = seasonPts(p.s[y], p.pos, cfg); if(l && l.gn>0) ((by[y] = by[y]||{})[p.pos] = by[y][p.pos]||[]).push([p.k, l.pts]); }));
+  const out = {}; Object.entries(by).forEach(([y,ps])=>Object.values(ps).forEach(a=>a.sort((x,z)=>z[1]-x[1]).forEach(([k],i)=>{ (out[k] = out[k]||{})[y] = i+1; }))); return out; }
+function careerOf(r, fin, cfg){ const p = r.p||r, YRS = 365.25*864e5, out = [];
+  Object.keys(p.s||{}).map(Number).sort((a,b)=>a-b).forEach(y=>{ if(p.dy && y < p.dy) return; const u = unpack(p.s[y]), l = seasonPts(p.s[y], r.pos, cfg); if(!u || !u.g || !l) return;
+    const age = r.ageNow!=null ? r.ageNow - (Date.now() - Date.UTC(y, 8, 1))/YRS : null;
+    out.push({y, age, g:u.g, ppg:l.ppg, fin:(fin[r.k]||{})[y]||null, u, r0pos:r.pos}); });
+  return out.map((x,i)=>({...x, yr:i+1})); }
+function PickBox({M, value, onPick, label}){
+  const [q, setQ] = useState(''), nq = normName(q), hits = nq.length>=2 ? M.rows.filter(r=>normName(r.n).includes(nq)).slice(0,6) : [];
+  return html`<div style=${{position:'relative',minWidth:0}}><input class="search" type="search" aria-label=${label} placeholder=${value ? value.n : label} value=${q} onInput=${e=>setQ(e.target.value)} style=${{width:'100%'}}/>
+    ${hits.length ? html`<div class="panel" style=${{position:'absolute',zIndex:5,left:0,right:0,top:'100%',padding:4,marginTop:4}}>${hits.map(r=>html`<button key=${r.k} class="btn" style=${{display:'block',width:'100%',textAlign:'left',margin:'2px 0'}} onClick=${()=>{ onPick(r.k); setQ(''); }}>${r.n} <span class="note">${r.pos} · ${r.team||'FA'}</span></button>`)}</div>` : null}</div>`;
+}
+function Compare({M, players, cfg, keys, setKeys, onOpen}){
+  const [by, setBy] = useState('yr'), [stat, setStat] = useState(0);
+  const fin = useMemo(()=>finishes(players, cfg), [players, JSON.stringify(cfg)]);
+  const A = M.rows.find(r=>r.k===keys[0]) || null, B = M.rows.find(r=>r.k===keys[1]) || null;
+  const pick = i => k => { const n = [...keys]; n[i] = k; setKeys(n); };
+  const ca = A ? careerOf(A, fin, cfg) : [], cb = B ? careerOf(B, fin, cfg) : [];
+  const keyOf = x => by==='yr' ? x.yr : Math.floor(x.age);
+  const slots = [...new Set([...ca, ...cb].map(keyOf))].filter(x=>x!=null && isFinite(x)).sort((a,b)=>a-b);
+  const pos = A && B && A.pos===B.pos ? A.pos : (A||B||{}).pos || 'WR', SL = CMP_STATS[pos], sk = SL[Math.min(stat, SL.length-1)];
+  const sv = (x, k) => { const u = x.u; if(k==='td') return u.rtd + u.rectd; if(k==='ptd' || k==='rectd') return u[k]; return u[k]/u.g; };
+  const dpTxt = r => r.dp ? `${Math.ceil(r.dp/32)}.${String(((r.dp-1)%32)+1).padStart(2,'0')} (pick ${r.dp})` : 'undrafted';
+  const tile = (lab, a, b, better) => html`<tr><td>${lab}</td><td class=${better===1?'up':''}><b>${a}</b></td><td class=${better===2?'up':''}><b>${b}</b></td></tr>`;
+  const cmpN = (a, b, hi=true) => a==null || b==null || a===b ? 0 : (hi ? (a>b?1:2) : (a<b?1:2));
+  // overlapping seasons: a one-line read of how their starts compare
+  const both = slots.map(s=>[ca.find(x=>keyOf(x)===s), cb.find(x=>keyOf(x)===s)]).filter(([a,b])=>a && b);
+  const avg = (xs, f) => { const g = xs.reduce((s,x)=>s+x.g,0); return g ? xs.reduce((s,x)=>s+f(x)*x.g,0)/g : null; };
+  const nearOf = r => ((r.st && r.st.comp && r.st.comp.near) || []).slice().sort((x,y)=>y.w-x.w).slice(0,6);
+  const inNear = (r, o) => nearOf(r).some(e=>normName(e.who)===normName(o.n));
+  return html`<div class="panel"><h2>Compare players</h2><p class="sub">Two players side by side: value today, and their careers lined up season by season (year 1 next to year 1) or at the same age.</p>
+      <div style=${{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginTop:10}}><${PickBox} M=${M} value=${A} onPick=${pick(0)} label="Player 1"/><${PickBox} M=${M} value=${B} onPick=${pick(1)} label="Player 2"/></div></div>
+    ${A && B ? html`
+    <div class="panel"><div class="tscroll"><table class="cmp"><thead><tr><th></th><th><button class="linkbtn" onClick=${()=>onOpen(A)}>${A.n}</button></th><th><button class="linkbtn" onClick=${()=>onOpen(B)}>${B.n}</button></th></tr></thead><tbody>
+      ${tile('Value', fmtV(A.v), fmtV(B.v), cmpN(A.v, B.v))}
+      ${tile('Rank', '#'+A.rank+' · '+A.pos+A.prank, '#'+B.rank+' · '+B.pos+B.prank, cmpN(A.rank, B.rank, false))}
+      ${tile('Age', fmt(A.ageNow,1), fmt(B.ageNow,1), cmpN(A.ageNow, B.ageNow, false))}
+      ${tile('Drafted', dpTxt(A), dpTxt(B), cmpN(A.dp||300, B.dp||300, false))}
+      ${tile('Seasons played', ca.length, cb.length, 0)}
+      ${tile('Expert rank', A.ecrRank ? '#'+A.ecrRank : '–', B.ecrRank ? '#'+B.ecrRank : '–', cmpN(A.ecrRank||999, B.ecrRank||999, false))}
+    </tbody></table></div></div>
+    <div class="panel"><div style=${{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',alignItems:'center'}}><span class="eyebrow">Career, side by side</span>
+        <${Seg} label="Line up by" value=${by} onChange=${setBy} opts=${[['yr','NFL season'],['age','Age']]}/></div>
+      <div class="controls" style=${{marginTop:8}}><${Seg} label="Stat" value=${String(stat)} onChange=${v=>setStat(+v)} opts=${SL.map((s,i)=>[String(i), s[1]])}/></div>
+      <div class="tscroll" style=${{marginTop:8}}><table class="cmp"><thead><tr><th>${by==='yr'?'Year':'Age'}</th><th colspan="2">${A.n.split(' ').slice(-1)[0]}</th><th colspan="2">${B.n.split(' ').slice(-1)[0]}</th></tr>
+        <tr><th></th><th>PPG · finish</th><th>${sk[1]}</th><th>PPG · finish</th><th>${sk[1]}</th></tr></thead><tbody>
+        ${slots.map(s=>{ const a = ca.find(x=>keyOf(x)===s), b = cb.find(x=>keyOf(x)===s), c1 = a && b ? cmpN(a.ppg, b.ppg) : 0, c2 = a && b ? cmpN(a.fin||999, b.fin||999, false) : 0, c3 = a && b ? cmpN(sv(a, sk[0]), sv(b, sk[0])) : 0;
+          const cell = (x, w1, w2, w3) => x ? html`<td class=${w1?'up':''}>${fmt(x.ppg,1)} <span class=${w2?'up':''} style=${{fontWeight:600}}>· ${x.fin ? x.r0pos+x.fin : '–'}</span><div class="note">${x.y} · ${x.g}g${by==='yr' && x.age!=null ? ' · '+Math.floor(x.age)+'y' : ''}</div></td><td class=${w3?'up':''}>${fmt(sv(x, sk[0]), sk[0]==='rectd'||sk[0]==='ptd'||sk[0]==='td' ? 0 : 1)}</td>` : html`<td>–</td><td></td>`;
+          return html`<tr key=${s}><td><b>${s}</b></td>${cell(a, c1===1, c2===1, c3===1)}${cell(b, c1===2, c2===2, c3===2)}</tr>`; })}
+      </tbody></table></div>
+      ${both.length ? html`<p class="note" style=${{marginTop:8}}>${by==='yr' ? `Through their first ${both.length} season${both.length>1?'s':''}` : `At the same ages (${both.length} season${both.length>1?'s':''})`}: ${A.n} ${fmt(avg(both.map(x=>x[0]), x=>x.ppg),1)} PPG, best finish ${A.pos}${Math.min(...both.map(x=>x[0].fin||999))}; ${B.n} ${fmt(avg(both.map(x=>x[1]), x=>x.ppg),1)} PPG, best finish ${B.pos}${Math.min(...both.map(x=>x[1].fin||999))}.</p>` : html`<p class="note">No seasons line up yet${by==='age' ? ' at the same age' : ''}.</p>`}
+      <p class="note">Finish: where his season total ranked at his position in your scoring. Green: the better of the two in that row. A few seasons back from the data's start may be missing for veterans.</p></div>
+    <div class="panel"><span class="eyebrow">Who they resemble</span>
+      <p class="sub">The past players the comparable-players engine matches each to on where he is now (age, production so far, draft capital, years in the league). If they're really alike, their lists overlap. A player with more seasons behind him is matched later in his career, so read this alongside the season-by-season table.</p>
+      <div style=${{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginTop:8}}>${[A,B].map(r=>{ const n = nearOf(r); return html`<div key=${r.k}><b>${r.n}</b>${n.length ? n.map(e=>html`<div class="note" key=${e.who+e.yr}>${e.who} <span style=${{opacity:.7}}>${e.yr}, age ${e.age}</span></div>`) : html`<div class="note">No matches (too few games, or a QB/rookie read differently).</div>`}</div>`; })}</div>
+      ${(()=>{ const sa = new Set(nearOf(A).map(e=>normName(e.who))), shared = nearOf(B).filter(e=>sa.has(normName(e.who))).map(e=>e.who);
+        return html`<p class="note" style=${{marginTop:8}}>${inNear(A,B) || inNear(B,A) ? 'One shows up among the other\'s closest matches. ' : ''}${shared.length ? `Shared matches: ${shared.join(', ')}.` : 'No shared matches: the engine sees them as different kinds of player.'}</p>`; })()}
+    </div>` : html`<div class="panel empty"><b>Pick two players</b><span>Search above, or use Compare on any player's card.</span></div>`}`;
+}
+
 function Trade({M, cfg, setCfg, players, slmap, fc, H, needH, hasFd, onOpen, onStar}){
   const S = useSleeper();
   const idx = useMemo(()=>slIndex(players, slmap), [players, slmap]);
@@ -2355,7 +2423,7 @@ function Chart({M, mine, onOpen}){
     <div class="cnarrow">${bands.map(x=>html`<section key=${x.b.lo} class="band"><div class="bh"><span>${rng(x.b)}</span><i></i></div><div class="bgrid">${x.all.map(card)}</div></section>`)}</div>
   </div>`;
 }
-const VIEWS = ['home','board','chart','trade','draft','format','method'];
+const VIEWS = ['home','board','chart','trade','draft','compare','format','method'];
 const ico = d => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 // Sparkline (pattern from 21st.dev Spark Table): points per game over the last three seasons, oldest first, tinted by direction.
 function Spark({vals}){
@@ -2384,6 +2452,7 @@ const TABS = [
   ['chart','Chart', ico(html`<path d="M4 20V4M4 20h16"/><path d="M8 16h3M8 12h6M8 8h9"/>`)],
   ['trade','Trade', ico(html`<path d="M7 7h12l-3-3M17 17H5l3 3"/>`)],
   ['draft','Draft', ico(html`<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/>`)],
+  ['compare','Compare', ico(html`<path d="M8 4v16M16 4v16M4 8h4M16 16h4"/>`)],
   ['format','Format', ico(html`<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>`)],
   ['method','Method', ico(html`<path d="M5 4h14v16H5z"/><path d="M9 8h6M9 12h6M9 16h4"/>`)] ];
 function App(){
@@ -2392,6 +2461,8 @@ function App(){
   const [view, setView] = useState(()=>{ const h = (location.hash||'').slice(1); return VIEWS.includes(h) ? h : 'home'; });
   const [cfgL, setCfgL] = useState(()=>lsGet('dvb.cfg', null));
   const [open, setOpen] = useState(null);
+  const [cmp, setCmp] = useState(()=>lsGet('dvb.cmp', []));
+  const setCmpK = k => { setCmp(k); lsSet('dvb.cmp', k); };
   const [mine, setMine] = useState(()=>new Set(lsGet('dvb.mine', [])));
   const toggleMine = k => { const s = new Set(mine); s.has(k) ? s.delete(k) : s.add(k); setMine(s); lsSet('dvb.mine', [...s]); };
   const [canEdit, setCanEdit] = useState(false);
@@ -2517,19 +2588,20 @@ function App(){
       <nav class="dtabs" aria-label="Sections">${TABS.map(([v,l])=>html`<button key=${v} aria-current=${view===v?'page':null} onClick=${()=>go(v)}>${l}</button>`)}</nav>
       ${st}<${ThemeBtn}/></div></header>
     <main class="wrap">
-      ${loaded && (view==='format'||view==='method'||view==='chart') ? html`<div class="moreseg"><${Seg} label="More" value=${view} onChange=${go} opts=${[['chart','Chart'],['format','Format'],['method','Method']]}/></div>` : null}
+      ${loaded && (view==='format'||view==='method'||view==='chart'||view==='compare') ? html`<div class="moreseg"><${Seg} label="More" value=${view} onChange=${go} opts=${[['compare','Compare'],['chart','Chart'],['format','Format'],['method','Method']]}/></div>` : null}
       ${!loaded ? html`<div class="panel empty"><b>Loading the board</b><span>Fetching the latest values.</span></div>`
         : view==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} mine=${mine} onOpen=${r=>setOpen(r.k)} go=${go}/>`
         : view==='board' ? html`<${Board} M=${M} status=${status} onOpen=${r=>setOpen(r.k)} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null} needPro=${()=>setWantPro(true)}/>`
         : view==='chart' ? html`<${Chart} M=${M} mine=${mine} onOpen=${r=>setOpen(r.k)}/>`
         : view==='trade' ? html`<${Trade} M=${M} cfg=${cfg} setCfg=${setCfg} players=${players} slmap=${D.slmap||null} fc=${D.fc||null} H=${hist && hist.key===histKey ? hist.H : null} needH=${()=>setWantHist(true)} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))} onOpen=${r=>setOpen(r.k)} onStar=${keys=>{ const s = new Set(keys); setMine(s); lsSet('dvb.mine', [...s]); }}/>`
         : view==='draft' ? html`<${Draft} M=${M} players=${players} cfg=${cfg} setCfg=${setCfg} D=${D} now=${now} onOpen=${r=>setOpen(r.k)}/>`
+        : view==='compare' ? html`<${Compare} M=${M} players=${players} cfg=${cfg} keys=${cmp} setKeys=${setCmpK} onOpen=${r=>setOpen(r.k)}/>`
         : view==='format' ? html`<${FormatView} cfg=${cfg} setCfg=${setCfg} def=${def} canEdit=${canEdit} onSaveDef=${saveDef} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))}/>`
         : html`<${Method} M=${M} meta=${D.meta} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`}
     </main>
-    <nav class="tabs" aria-label="Sections"><div class="wrap">${[TABS[0], TABS[1], TABS[3], TABS[4], ['more','More', ico(html`<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`)]].map(([v,l,ic])=>{ const cur = v==='more' ? (view==='format'||view==='method'||view==='chart') : view===v;
-      return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (view==='method'||view==='chart' ? view : 'format') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
-    ${openRow ? html`<${Sheet} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} onClose=${()=>setOpen(null)}/>` : null}`;
+    <nav class="tabs" aria-label="Sections"><div class="wrap">${[TABS[0], TABS[1], TABS[3], TABS[4], ['more','More', ico(html`<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`)]].map(([v,l,ic])=>{ const cur = v==='more' ? (view==='format'||view==='method'||view==='chart'||view==='compare') : view===v;
+      return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (view==='method'||view==='chart'||view==='compare' ? view : 'format') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
+    ${openRow ? html`<${Sheet} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}`;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
 window.__dvb = {rankAll};
