@@ -24,5 +24,16 @@ for yr in (season, str(int(season) - 1)):
         if prev and prev != '0':
             keep(f'league/{prev}'); keep(f'league/{prev}/rosters'); keep(f'league/{prev}/users'); keep(f'league/{prev}/traded_picks')
             for w in range(0, 19): keep(f'league/{prev}/transactions/{w}')
+# past drafts: every season back through the league's history (previous_league_id chain)
+for yr in (season,):
+    for L in out.get(f'user/{uid}/leagues/nfl/{yr}') or []:
+        lid, seen = L['league_id'], 0
+        while lid and lid != '0' and seen < 8:
+            lg = out.get(f'league/{lid}') or keep(f'league/{lid}')
+            if not lg: break
+            if f'league/{lid}/users' not in out: keep(f'league/{lid}/users')
+            for d in keep(f'league/{lid}/drafts') or []:
+                keep(f"draft/{d['draft_id']}"); keep(f"draft/{d['draft_id']}/picks")
+            lid, seen = lg.get('previous_league_id'), seen + 1
 json.dump(out, open(outF, 'w'))
 print(len(out), 'calls saved')
