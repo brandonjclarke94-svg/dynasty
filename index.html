@@ -1853,7 +1853,71 @@ function PreReview({rows, players, cfg, season, onOpen}){
     <div class="eyebrow" style=${{marginTop:10}}>Consensus was closer (${L.length})</div>${L.map(item)}</details>`;
 }
 
+// ---------- Past drafts: every draft in the connected league's history, graded ----------
+// Each pick is judged against its slot: if every drafted player were re-drafted in today's order (value today) or in
+// order of what he scored that season (points above a waiver player, your scoring), what would that pick have returned?
+// A pick that beat its slot was a good pick. Kickers and defenses aren't graded.
+function PastDrafts({M, players, cfg, idx, lid, onOpen}){
+  const [hist, setHist] = useState(null), [sel, setSel] = useState(null), [dd, setDd] = useState(null), [err, setErr] = useState(null), [by, setBy] = useState(null), [team, setTeam] = useState('all');
+  useEffect(()=>{ let off = false; setHist(null); setErr(null);
+    (async()=>{ try{ const out = []; let id = lid, n = 0;
+      while(id && id!=='0' && n<8){ const lg = await slp('league/'+id); if(!lg) break; const ds = (await slp('league/'+id+'/drafts').catch(()=>[])) || [];
+        ds.filter(d=>d.status==='complete' || d.status==='drafting').forEach(d=>out.push({...d, lid:id, lname:lg.name, lseason:lg.season}));
+        id = lg.previous_league_id; n++; }
+      if(!off){ out.sort((a,b)=>(+b.season||0)-(+a.season||0) || (b.start_time||0)-(a.start_time||0)); setHist(out); if(out.length) setSel(out[0].draft_id); } }
+    catch(e){ if(!off) setErr(e.code||'http'); } })(); return ()=>{ off = true; }; }, [lid]);
+  useEffect(()=>{ if(!sel || !hist) return; const d = hist.find(x=>x.draft_id===sel); if(!d) return; let off = false; setDd(null);
+    (async()=>{ try{ const [picks, users, rosters] = await Promise.all([slp('draft/'+sel+'/picks'), slp('league/'+d.lid+'/users').catch(()=>[]), slp('league/'+d.lid+'/rosters').catch(()=>[])]);
+      if(!off) setDd({d, picks:picks||[], users:users||[], rosters:rosters||[]}); } catch(e){ if(!off) setErr(e.code||'http'); } })(); return ()=>{ off = true; }; }, [sel, hist]);
+  const kindOf = d => { const pt = d.settings && d.settings.player_type; const nm = ((d.metadata&&d.metadata.name)||'').toLowerCase(); const R = (d.settings&&d.settings.rounds)||0; return d.type==='auction' ? 'Auction' : R>=12 ? 'Full draft' : pt===1 || /rookie/.test(nm) ? 'Rookie draft' : 'Draft'; };
+  const byK = useMemo(()=>M ? Object.fromEntries(M.rows.map(r=>[r.k, r])) : {}, [M]);
+  const pk = useMemo(()=>Object.fromEntries(players.map(p=>[p.k, p])), [players]);
+  const G = useMemo(()=>{ if(!dd) return null; const {d, picks, users, rosters} = dd, season = +d.season, mode = by || (M && M.redraft ? 'season' : 'now');
+    const uname = Object.fromEntries(users.map(u=>[u.user_id, (u.metadata&&u.metadata.team_name) || u.display_name])), rOwner = Object.fromEntries(rosters.map(r=>[r.roster_id, r.owner_id]));
+    // that season's replacement level, for the 'season' judge
+    let RL = null; if(mode==='season'){ const c = []; players.forEach(p=>{ const l = seasonPts((p.s||{})[season], p.pos, cfg); if(l && l.g>=3) c.push({pos:p.pos, ppg:l.ppg}); }); RL = c.length>=100 ? replacement(c, cfg).R : null; }
+    const worth = k => { if(!k) return null; if(mode==='now') return byK[k] ? byK[k].v : 0; const p = pk[k]; if(!p || !RL) return null; const l = seasonPts((p.s||{})[season], p.pos, cfg); return l ? Math.max(0, l.pts - RL[p.pos]*l.g) : 0; };
+    const rows = picks.map(p=>{ const m = p.metadata||{}, pos = m.position, k = idx[p.player_id], who = p.picked_by || rOwner[p.roster_id];
+      return {no:p.pick_no, rd:p.round, slot:p.draft_slot, name:((m.first_name||'')+' '+(m.last_name||'')).trim(), pos, team:m.team, k, row:byK[k]||null, keeper:!!p.is_keeper, amt:m.amount!=null ? +m.amount : null,
+        owner:uname[who] || ('Team '+p.roster_id), oid:who||('r'+p.roster_id), w:['QB','RB','WR','TE'].includes(pos) ? worth(k) : null}; });
+    const graded = rows.filter(r=>r.w!=null && !r.keeper);
+    // the slot ladder: graded picks in draft order (or by price in an auction) get the graded values sorted high to low
+    const order = d.type==='auction' ? [...graded].sort((a,b)=>(b.amt||0)-(a.amt||0)) : [...graded].sort((a,b)=>a.no-b.no), lad = graded.map(r=>r.w).sort((a,b)=>b-a);
+    order.forEach((r,i)=>{ r.exp = lad[i]; r.d = r.w - lad[i]; });
+    const teams = {}; rows.forEach(r=>{ const t = teams[r.oid] = teams[r.oid] || {oid:r.oid, name:r.owner, n:0, tot:0, d:0, early:{QB:0,RB:0,WR:0,TE:0}, best:null, worst:null, spent:0};
+      t.n++; if(r.amt) t.spent += r.amt; if(r.w!=null){ t.tot += r.w; if(r.d!=null){ t.d += r.d; if(!t.best || r.d>t.best.d) t.best = r; if(!t.worst || r.d<t.worst.d) t.worst = r; } }
+      const earlyCut = d.type==='auction' ? 0 : Math.min(5, Math.ceil(((d.settings&&d.settings.rounds)||5)/3)); if(r.pos && t.early[r.pos]!=null && r.rd<=earlyCut) t.early[r.pos]++; });
+    return {rows, graded, teams:Object.values(teams).sort((a,b)=>b.d-a.d), mode, season, auction:d.type==='auction', earlyCut: d.type==='auction' ? 0 : Math.min(5, Math.ceil(((d.settings&&d.settings.rounds)||5)/3))};
+  }, [dd, by, M, cfg]);
+  if(err) return html`<div class="panel"><p class="note warnt">${err==='blocked' ? 'This view can\'t reach Sleeper; use the board\'s website.' : 'Couldn\'t load the league\'s drafts.'}</p></div>`;
+  if(!hist) return html`<div class="panel empty"><b>Loading past drafts</b><span>Going back through the league's seasons.</span></div>`;
+  if(!hist.length) return html`<div class="panel empty"><b>No finished drafts</b><span>This league hasn't completed a draft on Sleeper yet.</span></div>`;
+  const unit = G && G.mode==='now' ? 'value' : 'pts';
+  const sgn = x => x==null ? '–' : (x>=0?'+':'')+fmt(x);
+  const shown = G ? G.rows.filter(r=>team==='all' || r.oid===team) : [];
+  return html`<div class="panel"><span class="eyebrow">Past drafts</span>
+      <div class="controls" style=${{marginTop:8,flexWrap:'wrap',gap:8}}>
+        <select class="search" aria-label="Draft" value=${sel||''} onChange=${e=>{ setSel(e.target.value); setTeam('all'); }} style=${{maxWidth:'100%'}}>${hist.map(d=>html`<option key=${d.draft_id} value=${d.draft_id}>${d.season} · ${kindOf(d)}${d.status!=='complete' ? ' (in progress)' : ''} · ${(d.settings&&d.settings.teams)||''} teams, ${(d.settings&&d.settings.rounds)||''} rounds</option>`)}</select>
+        <${Seg} label="Judge by" value=${G ? G.mode : 'now'} onChange=${setBy} opts=${[['now','Value today'],['season','That season\'s points']]}/></div>
+      <p class="note" style=${{marginTop:8}}>${G && G.mode==='now' ? 'Each pick against its slot: if everyone drafted here were picked again in order of today\'s value, what would that pick have gotten? Old startup picks are judged on how the player aged, which is the point in dynasty.' : 'Each pick against its slot, judged on what the player scored that season above a waiver player (your scoring), so missed games count.'} ${G && G.auction ? 'Auction: slots go by price paid.' : ''} Kickers, defenses and keepers aren't graded.</p></div>
+    ${!G ? html`<div class="panel empty"><b>Loading the draft</b></div>` : html`
+    <div class="panel"><span class="eyebrow">Teams, best drafters first</span>
+      <div class="tscroll" style=${{marginTop:8}}><table class="cmp"><thead><tr><th>Team</th><th>vs slots</th><th>Total ${unit}</th><th>${G.auction ? 'Spent' : 'Early rounds (1–'+G.earlyCut+')'}</th></tr></thead><tbody>
+        ${G.teams.map(t=>html`<tr key=${t.oid} onClick=${()=>setTeam(team===t.oid ? 'all' : t.oid)} style=${{cursor:'pointer',background:team===t.oid?'var(--chip,rgba(0,0,0,.04))':''}}><td><b>${t.name}</b><div class="note">${t.best ? 'Best: '+t.best.name+' ('+sgn(t.best.d)+')' : ''}</div></td>
+          <td class=${t.d>0?'up':''}>${sgn(t.d)}</td><td>${fmt(t.tot)}</td><td>${G.auction ? '$'+t.spent : POS.filter(q=>t.early[q]).map(q=>q+' '+t.early[q]).join(' · ') || '–'}</td></tr>`)}</tbody></table></div>
+      <p class="note">Tap a team to see only its picks.</p></div>
+    <div class="panel"><span class="eyebrow">Biggest steals and misses</span>
+      <div style=${{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginTop:8}}>
+        <div>${[...G.graded].sort((a,b)=>b.d-a.d).slice(0,6).map(r=>html`<div key=${'s'+r.no} class="note"><b class="up">${sgn(r.d)}</b> ${r.name} <span style=${{opacity:.75}}>${G.auction ? '$'+r.amt : r.rd+'.'+String(r.slot).padStart(2,'0')} · ${r.owner}</span></div>`)}</div>
+        <div>${[...G.graded].sort((a,b)=>a.d-b.d).slice(0,6).map(r=>html`<div key=${'m'+r.no} class="note"><b class="dn">${sgn(r.d)}</b> ${r.name} <span style=${{opacity:.75}}>${G.auction ? '$'+r.amt : r.rd+'.'+String(r.slot).padStart(2,'0')} · ${r.owner}</span></div>`)}</div></div></div>
+    <div class="panel" style=${{padding:0}}>${shown.map(r=>html`<button key=${r.no} class="row" onClick=${()=>r.row && onOpen(r.row)} style=${{gridTemplateColumns:'48px minmax(0,1fr) 70px'}}>
+        <span class="rk" style=${{fontSize:14}}>${G.auction ? '$'+(r.amt||0) : r.rd+'.'+String(r.slot).padStart(2,'0')}</span>
+        <span style=${{minWidth:0}}><div class="nm">${r.name||'—'}${r.keeper ? html` <span class="tag">keeper</span>` : null}</div><div class="meta">${r.pos ? html`<${PosTag} p=${r.pos}/>` : null}<span>${r.owner}</span>${r.w!=null ? html`<span>${fmt(r.w)} ${unit}</span>` : null}</div></span>
+        <span class=${'mono '+(r.d>0?'up':r.d<0?'dn':'')} style=${{textAlign:'right'}}>${r.d!=null ? sgn(r.d) : '–'}</span></button>`)}</div>`}`;
+}
+
 function Draft({M, players, cfg, setCfg, D, onOpen, now}){
+  const [sub, setSub] = useState(()=>lsGet('dvb.draftSub', 'board')), setS = v => { setSub(v); lsSet('dvb.draftSub', v); };
   const S0 = useSleeper(), [kind, setKind] = useState(()=>lsGet('dvb.draftKind', null)), [when, setWhen] = useState('now'), [pos, setPos] = useState('ALL'), [q, setQ] = useState('');
   const [sort, setSort] = useState('board'), [hide, setHide] = useState(true), [dr, setDr] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState(null);
   const lgType = S0.L && S0.L.league && S0.L.league.settings ? S0.L.league.settings.type : null;   // Sleeper: 0 redraft, 1 keeper, 2 dynasty
@@ -1911,6 +1975,8 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
     catch(e){ setErr(e.code||'http'); } finally{ setBusy(false); } };
   useEffect(()=>{ setDr(null); if(lid) loadDraft(); }, [lid]);
   useEffect(()=>{ if(!dr || dr.status!=='drafting') return; const t = setInterval(loadDraft, 20000); return ()=>clearInterval(t); }, [dr && dr.status, lid]);
+  const subSeg = html`<div class="moreseg"><${Seg} label="Draft view" value=${sub} onChange=${setS} opts=${[['board','Draft board'],['past','Past drafts']]}/></div>`;
+  if(sub==='past') return html`${subSeg}${lid ? html`<${PastDrafts} M=${M} players=${players} cfg=${cfg} idx=${idx} lid=${lid} onOpen=${onOpen}/>` : html`<div class="panel empty"><b>Connect a Sleeper league</b><span>On the Trade tab: enter your username and pick a league. Its past drafts show up here.</span></div>`}`;
   if(!B) return html`<div class="panel empty"><b>Building the draft board</b><span>One moment.</span></div>`;
   // who's gone, who's yours
   const uid = S0.conn && S0.conn.uid, picks = (dr && dr.picks) || [], taken = new Set(), mineK = [];
@@ -1930,7 +1996,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   rows = rows.slice(0, 300);
   const tiers = forYou ? null : (()=>{ const t = {}; const vs = B.rows.filter(r=>!(hide && taken.has(r.k))).map(r=>r.v); tierCut(vs, 240).forEach((x,i)=>{ const r = B.rows.filter(r=>!(hide && taken.has(r.k)))[i]; if(r) t[r.k] = x; }); return t; })();
   const lab = {redraft:'Redraft', startup:'Startup'}[k];
-  return html`<div class="panel"><h2>Draft board</h2>
+  return html`${subSeg}<div class="panel"><h2>Draft board</h2>
       <p class="sub">${k==='redraft' ? 'Season-long values: points above a waiver player this season, in your scoring.' : 'Dynasty values for a startup: every player, long-term, in your scoring.'} ${when==='pre' ? 'Pre-season: as it stood before week 1, without this season\'s games or news.' + (k==='redraft' ? ' Our projection (last season adjusted for age and games missed; rookies from draft capital) blended 50/50 with expert consensus from before week 1.' : '') : 'Today: with everything through this week.'}</p>
       <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}>
         <${Seg} label="Draft type" value=${k} onChange=${setK} opts=${[['redraft','Redraft'],['startup','Startup']]}/>
