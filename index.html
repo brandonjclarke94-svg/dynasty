@@ -1035,6 +1035,33 @@ function tradeVal(v, star){ return v>0 ? Math.pow(v, star) : 0; }
 if(typeof module!=='undefined') module.exports = {OUTLOOK,outMult,ovrLeft,expMiss,ATH,CLASS_LEVELS,ROOKSD,ROOKG,BENCH,MODES,mergeComps,TGT,ROOK,TEP0,REF,POS,F,DEF,PRESETS,PV,normName,seasonPts,weighted,lifetime,replacement,rankAll,tradeVal};
 
 /* ===== page ===== */
+// ---------- Weekly projections ----------
+// A player's expected stat line for one game: his usage (pass attempts, carries, targets), weighting recent games more
+// (half-life 4 games) with last season worth 2 games, times his efficiency (yards, TDs, catches, first downs per
+// attempt/carry/target) over this season and last, pulled toward his position's average (TD rates the most). Then the
+// line is scored in your format and scaled by the square root of his team's expected points vs an average team (betting
+// total and spread). Backtest, weeks 4-17: 2018-25 (22,500 player-weeks) correlation with actual points 0.514 vs 0.492 for
+// his season average; 2026 weeks 4-12 (not used to fit) 0.531 vs 0.490, average miss 5.5 vs 5.8 points.
+const WK_EFF = [['py','att',150],['ptd','att',400],['pint','att',400],['fdP','att',300],['sk','att',300],['ry','car',60],['rtd','car',150],['fdU','car',100],
+  ['rec','tg',40],['recy','tg',60],['rectd','tg',150],['fdR','tg',80],['fl','touch',300]];
+function wkLine(a){ const o = unpack(a); if(!o) return null; o.touch = o.car + o.rec; return o; }
+function wkMeans(players, season){ const M = {}; POS.forEach(q=>{ const t = {}; players.filter(p=>p.pos===q).forEach(p=>[season-1, season-2, season-3].forEach(y=>{ const l = wkLine((p.s||{})[y]); if(l) Object.keys(l).forEach(k=>t[k] = (t[k]||0) + l[k]); }));
+  M[q] = {}; WK_EFF.forEach(([s, per])=>M[q][s+'/'+per] = t[per] ? t[s]/t[per] : 0); }); return M; }
+function wkProject(p, season, M, upto){   // expected line for his next game, from games before week `upto`
+  let hist = Object.entries(p.wk||{}).map(([w, a])=>({w:+w, l:wkLine(a)})).filter(x=>x.l && x.l.g>0 && (!upto || x.w<upto)), prev = wkLine((p.s||{})[season-1]);
+  // QBs: usage from games he started (15+ attempts), so a backup who takes over isn't dragged down by his cameo games
+  if(p.pos==='QB' && hist.some(x=>x.l.att>=15)) hist = hist.filter(x=>x.l.att>=15);
+  const prevQ = p.pos==='QB' && prev && prev.att < 15*prev.g ? null : prev;
+  const u = {att:0, car:0, tg:0}; let ws = 0; const W = hist.length ? Math.max(...hist.map(x=>x.w)) : 0;
+  hist.forEach(x=>{ const wt = Math.pow(0.5, (W - x.w)/4); ws += wt; ['att','car','tg'].forEach(k=>u[k] += wt*x.l[k]); });
+  if(prevQ && prevQ.g>0){ ['att','car','tg'].forEach(k=>u[k] += 2*prevQ[k]/prevQ.g); ws += 2; }
+  if(ws<=0) return null; ['att','car','tg'].forEach(k=>u[k] /= ws);
+  const tot = {}; [...hist.map(x=>x.l), prev].filter(Boolean).forEach(l=>Object.keys(l).forEach(k=>tot[k] = (tot[k]||0) + l[k]));
+  const e = {}; WK_EFF.forEach(([s, per, K])=>{ const mu = (M[p.pos]||{})[s+'/'+per]||0; e[s] = ((tot[s]||0) + K*mu)/((tot[per]||0) + K); });
+  const L = {g:1, att:u.att, car:u.car, tg:u.tg}; WK_EFF.forEach(([s, per])=>{ L[s] = (per==='touch' ? u.car + u.tg*e.rec : L[per])*e[s]; });
+  return {L, games:hist.length}; }
+function wkPts(L, pos, c){ return L.py/c.pyd + L.ptd*c.ptd + L.pint*c.int + L.ry*0.1 + L.rtd*6 + L.recy*0.1 + L.rectd*6 + L.fl*c.fl + L.rec*(c.ppr + (pos==='TE' ? c.tep : 0))
+  + (c.fd ? (L.fdR + L.fdU)*c.fd : 0) + (c.sack ? L.sk*c.sack : 0) + L.fdR*(c.fdRec||0) + L.fdU*(c.fdRush||0) + L.fdP*(c.fdPass||0); }
 const {useState, useEffect, useMemo, useRef} = React;
 const html = htm.bind(React.createElement);
 const fmt = (x, d=0) => x==null || !isFinite(x) ? '–' : Number(x).toFixed(d);
@@ -2090,61 +2117,70 @@ function Compare({M, players, cfg, keys, setKeys, onOpen}){
     </div>` : html`<div class="panel empty"><b>Pick two players</b><span>Search above, or use Compare on any player's card.</span></div>`}`;
 }
 
-// ---------- Streamers: this week's best pickups ----------
-// Projection = his points per game this season x his team's expected points this week (from the betting lines: the total and
-// spread), as a square root of the ratio to an average team. Checked on 2026 weeks 5-12 (1,172 player-weeks): the betting
-// total sharpened the projection; "points allowed to the position" by the opponent didn't (it made it worse at any real
-// weight), so it's shown for reference only.
-function Streamers({M, players, cfg, D, onOpen}){
-  const S0 = useSleeper(), [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true);
-  const setP = v => { setPos(v); lsSet('dvb.strPos', v); };
+// ---------- This week: projections for everyone, streamers, and your best lineup ----------
+function ThisWeek({M, players, cfg, D, onOpen}){
+  const S0 = useSleeper(), [sub, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState('');
+  const setS = v => { setSub(v); lsSet('dvb.weekSub', v); }, setP = v => { setPos(v); lsSet('dvb.strPos', v); };
   const sc = D.sched, season = sc && sc.season;
   useEffect(()=>{ slp('players/nfl/trending/add?lookback_hours=48&limit=200').then(a=>setTrend(Object.fromEntries((a||[]).map(x=>[x.player_id, x.count])))).catch(()=>setTrend({})); }, []);
   const idx = useMemo(()=>slIndex(players, D.slmap), [players, D.slmap]);
   const W = useMemo(()=>{ if(!sc || !sc.games) return null; const today = new Date(); today.setHours(0,0,0,0);
     const up = sc.games.filter(g=>g[6]==null && Date.parse(g[1]+'T23:59:00') >= today.getTime()); if(!up.length) return null; const wk = Math.min(...up.map(g=>g[0]));
-    const gm = sc.games.filter(g=>g[0]===wk), opp = {}, imp = {}, home = {};
-    gm.forEach(([w, day, a, h, sp, tt])=>{ opp[a] = h; opp[h] = a; home[h] = true; if(sp!=null && tt!=null){ imp[h] = tt/2 + sp/2; imp[a] = tt/2 - sp/2; } });
+    const gm = sc.games.filter(g=>g[0]===wk), opp = {}, imp = {}, home = {}, kick = {};
+    gm.forEach(([w, day, a, h, sp, tt])=>{ opp[a] = h; opp[h] = a; home[h] = true; kick[a] = kick[h] = day; if(sp!=null && tt!=null){ imp[h] = tt/2 + sp/2; imp[a] = tt/2 - sp/2; } });
     const iv = Object.values(imp), avg = iv.length ? iv.reduce((s,x)=>s+x,0)/iv.length : null;
-    // points each defense has allowed per game by position this season (reference only)
     const tw = {}; sc.games.filter(g=>g[6]!=null).forEach(([w, d, a, h])=>{ (tw[w] = tw[w]||{})[a] = h; tw[w][h] = a; });
     const al = {}, gp = {}; players.forEach(p=>{ if(!p.wk) return; Object.entries(p.wk).forEach(([w, l])=>{ const o = (tw[+w]||{})[p.team==='LAR'?'LA':p.team]; if(!o) return; const s = seasonPts(l, p.pos, cfg); if(!s || !s.g) return; al[o+p.pos] = (al[o+p.pos]||0) + s.pts; }); });
     Object.values(tw).forEach(m=>Object.keys(m).forEach(t=>gp[t] = (gp[t]||0)+1));
     const rankAl = {}; POS.forEach(q=>{ Object.keys(gp).map(t=>[t, (al[t+q]||0)/gp[t]]).sort((x,y)=>y[1]-x[1]).forEach(([t, v], i)=>rankAl[t+q] = {rank:i+1, ppg:v}); });
-    // who's active: each team's last game, and the QB who threw the most in it
     const lastW = {}; Object.entries(tw).forEach(([w, m])=>Object.keys(m).forEach(t=>{ if(!(lastW[t] > +w)) lastW[t] = +w; }));
     const qb1 = {}; players.forEach(p=>{ if(p.pos!=='QB' || !p.wk) return; const t = p.team==='LAR'?'LA':p.team, l = p.wk[lastW[t]]; if(!l) return; const y = +l[2]||0; if(!qb1[t] || y > qb1[t].y) qb1[t] = {k:p.k, y}; });
-    return {wk, opp, imp, avg, home, rankAl, lastW, qb1, day:gm.map(g=>g[1]).sort()[0]}; }, [sc, players, JSON.stringify(cfg)]);
+    return {wk, opp, imp, avg, home, kick, rankAl, lastW, qb1}; }, [sc, players, JSON.stringify(cfg)]);
+  const MW = useMemo(()=>season ? wkMeans(players, season) : null, [players, season]);
+  // every player's projection for this week, with why he might not play
+  const P = useMemo(()=>{ if(!W || !MW) return []; return players.map(p=>{ const t = p.team==='LAR' ? 'LA' : p.team, o = W.opp[t];
+      const pr = wkProject(p, season, MW); if(!pr) return null; const f = W.imp[t]!=null && W.avg ? Math.sqrt(W.imp[t]/W.avg) : 1, base = wkPts(pr.L, p.pos, cfg);
+      let why = null; if(!o) why = 'bye'; else if(p.inj) why = p.inj; else if(p.ovr && p.ovr.games>0) why = 'out'; else if(!p.wk || !p.wk[W.lastW[t]]) why = 'didn\'t play last game'; else if(p.pos==='QB' && (!W.qb1[t] || W.qb1[t].k!==p.k)) why = 'backup';
+      return {p, t, o, proj:why ? 0 : base*f, base, f, why, imp:W.imp[t], L:pr.L, gms:+((p.s||{})[season]||[])[0]||0, dr:o ? W.rankAl[o+p.pos] : null}; }).filter(Boolean); }, [W, MW, players, JSON.stringify(cfg)]);
   const uid = S0.conn && S0.conn.uid, L = S0.L;
   const rostered = useMemo(()=>{ if(!L || !L.rosters) return null; const s = new Set(); L.rosters.forEach(r=>(r.players||[]).forEach(id=>{ const k = idx[id]; if(k) s.add(k); })); return s; }, [L, idx]);
   const mine = useMemo(()=>{ if(!L || !L.rosters || !uid) return null; const r = L.rosters.find(x=>x.owner_id===uid || (x.co_owners||[]).includes(uid)); return r ? new Set((r.players||[]).map(id=>idx[id]).filter(Boolean)) : null; }, [L, uid, idx]);
   const slOf = useMemo(()=>{ const m = {}; Object.entries(idx).forEach(([sid, k])=>{ m[k] = sid; }); return m; }, [idx]);
   if(!sc) return html`<div class="panel empty"><b>Schedule not loaded yet</b><span>The next data refresh adds this week's schedule and betting lines.</span></div>`;
-  if(!W) return html`<div class="panel empty"><b>No games left this season</b><span>Streamers come back with next season's schedule.</span></div>`;
-  const byK = Object.fromEntries(M.rows.map(r=>[r.k, r]));
-  // likely rostered without a league: roughly the players a 12-team league keeps at each spot
-  const deep = {QB:cfg.sf||cfg.qb>=2 ? 30 : 18, RB:45, WR:55, TE:16}, pr = {}, cnt = {};
-  [...players].map(p=>{ const l = seasonPts((p.s||{})[season], p.pos, cfg); return {p, pts:l ? l.pts : 0}; }).sort((a,b)=>b.pts-a.pts).forEach(({p})=>{ cnt[p.pos] = (cnt[p.pos]||0)+1; pr[p.k] = cnt[p.pos]; });
-  const rows = players.filter(p=>p.pos===pos).map(p=>{ const t = p.team==='LAR' ? 'LA' : p.team, o = W.opp[t]; if(!o) return null;
-      const l = seasonPts((p.s||{})[season], p.pos, cfg); if(!l || l.g<2) return null; const r = byK[p.k];
-      if(p.inj || (p.ovr && p.ovr.games>0) || (r && r.inj)) return null;
-      if(!p.wk || !p.wk[W.lastW[t]]) return null;   // didn't play in his team's last game (hurt, benched or inactive)
-      if(p.pos==='QB' && (!W.qb1[t] || W.qb1[t].k!==p.k)) return null;   // QBs: only the one who started it
-      const gms = +((p.s||{})[season]||[])[0]||0;   // on IR/PUP/suspended, or reported out
-      const f = W.imp[t]!=null && W.avg ? Math.sqrt(W.imp[t]/W.avg) : 1, proj = l.ppg*f;
-      const free = rostered ? !rostered.has(p.k) : pr[p.k] > deep[pos];
-      return {p, r, t, o, l, gms, proj, f, free, imp:W.imp[t], dr:W.rankAl[o+p.pos], tr:trend ? trend[slOf[p.k]]||0 : 0, mine:mine && mine.has(p.k)}; })
-    .filter(Boolean).filter(x=>!onlyFree || x.free).sort((a,b)=>b.proj-a.proj).slice(0, 30);
-  return html`<div class="panel"><h2>Streamers · week ${W.wk}</h2>
-      <p class="sub">Best ${rostered ? 'free agents in '+(L.league ? L.league.name : 'your league') : 'players most leagues leave on waivers'} this week: points per game this season, adjusted for how many points their team is expected to score (from the betting lines).</p>
-      <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Position" value=${pos} onChange=${setP} opts=${[['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/>
-        <${Seg} label="Show" value=${onlyFree?'free':'all'} onChange=${v=>setOnlyFree(v==='free')} opts=${[['free', rostered ? 'Free agents' : 'Likely available'],['all','Everyone']]}/></div>
-      ${!rostered ? html`<p class="note" style=${{marginTop:8}}>Connect your Sleeper league on the Trade tab to see exactly who's free in it. Until then, "likely available" leaves out roughly the top ${deep[pos]} ${pos}s by points this season.</p>` : null}</div>
-    <div class="panel" style=${{padding:0}}>${rows.length ? rows.map((x,i)=>html`<button key=${x.p.k} class="row" onClick=${()=>x.r && onOpen(x.r)}><span class="rk">${i+1}</span>
-        <span style=${{minWidth:0}}><div class="nm">${x.p.n}${x.mine ? html` <span class="tag">yours</span>` : null}${x.tr>=500 ? html` <span class="tag new">+${x.tr>=1000 ? Math.round(x.tr/1000)+'k' : x.tr} adds</span>` : null}</div>
-          <div class="meta"><${TeamTag} t=${x.p.team}/><span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span><span>${fmt(x.l.ppg,1)} ppg · ${x.gms}g</span>${x.imp!=null ? html`<span>team total ${fmt(x.imp,1)}</span>` : null}${x.dr ? html`<span title="Points this defense allows to the position per game, rank (1 = most)">${x.o} allows #${x.dr.rank}</span>` : null}</div></span>
-        <span class="mono" style=${{textAlign:'right'}}>${fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`) : html`<div class="empty" style=${{padding:16}}>No one fits at ${pos} this week.</div>`}</div>
-    <p class="note" style=${{padding:'0 4px'}}>Proj: points per game this season x the square root of his team's expected points vs an average team (from the total and spread). "Allows #": where the opponent ranks in points allowed to ${pos}s per game (1 = most), for reference: tested on this season's weeks 5-12, it didn't make projections better, while the betting total did. Left off: players listed as out, anyone who didn't play in his team's last game, and backup QBs. Adds: Sleeper adds in the last 2 days.</p>`;
+  if(!W) return html`<div class="panel empty"><b>No games left this season</b><span>Weekly projections come back with next season's schedule.</span></div>`;
+  const byK = Object.fromEntries(M.rows.map(r=>[r.k, r])), open = x => byK[x.p.k] && onOpen(byK[x.p.k]);
+  const deep = {QB:cfg.sf||cfg.qb>=2 ? 30 : 18, RB:45, WR:55, TE:16}, prk = {}, cnt = {};
+  [...players].map(p=>{ const l = seasonPts((p.s||{})[season], p.pos, cfg); return {p, pts:l ? l.pts : 0}; }).sort((a,b)=>b.pts-a.pts).forEach(({p})=>{ cnt[p.pos] = (cnt[p.pos]||0)+1; prk[p.k] = cnt[p.pos]; });
+  const isFree = x => rostered ? !rostered.has(x.p.k) : prk[x.p.k] > deep[x.p.pos];
+  const statTxt = x => { const L = x.L, f = x.f; return x.p.pos==='QB' ? `${fmt(L.py*f,0)} pass yds, ${fmt(L.ptd*f,1)} TD${L.ry>8 ? ', '+fmt(L.ry*f,0)+' rush' : ''}` : x.p.pos==='RB' ? `${fmt(L.car*f,1)} car, ${fmt((L.ry+L.recy)*f,0)} yds, ${fmt(L.rec*f,1)} rec` : `${fmt(L.tg*f,1)} tgt, ${fmt(L.rec*f,1)} rec, ${fmt(L.recy*f,0)} yds`; };
+  const row = (x, i, extra) => html`<button key=${x.p.k} class="row" onClick=${()=>open(x)}><span class="rk">${i+1}</span>
+      <span style=${{minWidth:0}}><div class="nm">${x.p.n}${extra||null}${x.why ? html` <span class="tag inj">${x.why}</span>` : null}</div>
+        <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}</div></span>
+      <span class="mono" style=${{textAlign:'right'}}>${x.why ? '–' : fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`;
+  const head = html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['stream','Streamers'],['lineup','My lineup']]}/></div>`;
+  const note = html`<p class="note" style=${{padding:'0 4px'}}>Projection: each player's expected stat line from his recent usage (attempts, carries, targets; recent games count more, last season counts as 2 games) times his efficiency pulled toward his position's average, scored in your format and adjusted for his team's expected points from the betting lines. Tested on 2018-25 and on this season (not used to build it): it beat each player's season average (average miss 5.5 vs 5.8 points a game). One game is still mostly luck: treat close calls as coin flips.</p>`;
+  if(sub==='lineup'){
+    if(!mine) return html`${head}<div class="panel empty"><b>Connect your Sleeper league</b><span>On the Trade tab: enter your username and pick a league. Your best lineup for week ${W.wk} shows up here.</span></div>`;
+    const my = P.filter(x=>mine.has(x.p.k)), rows = my.map(x=>({...x, pos:x.p.pos})), lu = lineup(rows, cfg, r=>r.proj), st = rows.filter(r=>lu.used.has(r)).sort((a,b)=>POS.indexOf(a.pos)-POS.indexOf(b.pos) || b.proj-a.proj), bn = rows.filter(r=>!lu.used.has(r)).sort((a,b)=>b.proj-a.proj);
+    const fa = P.filter(x=>!x.why && isFree(x)), up = st.map(s=>{ const b = fa.filter(x=>x.p.pos===s.pos).sort((a,b)=>b.proj-a.proj)[0]; return b && b.proj > s.proj + 1.5 ? {s, b} : null; }).filter(Boolean);
+    return html`${head}<div class="panel"><h2>My lineup · week ${W.wk}</h2><p class="sub">Your highest-projected lineup in ${L.league ? L.league.name : 'your league'}: ${fmt(lu.tot,1)} points projected.</p></div>
+      <div class="panel" style=${{padding:0}}><div class="eyebrow" style=${{padding:'10px 14px 0'}}>Start</div>${st.map((x,i)=>row(x,i))}<div class="eyebrow" style=${{padding:'10px 14px 0'}}>Bench</div>${bn.map((x,i)=>row(x,i))}</div>
+      ${up.length ? html`<div class="panel"><span class="eyebrow">Free agents who'd outscore a starter</span>${up.map(({s,b})=>html`<div class="note" key=${b.p.k}><b>${b.p.n}</b> (${fmt(b.proj,1)}) over ${s.p.n} (${fmt(s.proj,1)})</div>`)}</div>` : null}${note}`; }
+  const nq = normName(q);
+  if(sub==='stream'){
+    const rows = P.filter(x=>x.p.pos===pos && !x.why && (!onlyFree || isFree(x))).sort((a,b)=>b.proj-a.proj).slice(0, 30);
+    return html`${head}<div class="panel"><h2>Streamers · week ${W.wk}</h2>
+        <p class="sub">Best ${rostered ? 'free agents in '+(L.league ? L.league.name : 'your league') : 'players most leagues leave on waivers'} this week, by projection.</p>
+        <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Position" value=${pos} onChange=${setP} opts=${[['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/>
+          <${Seg} label="Show" value=${onlyFree?'free':'all'} onChange=${v=>setOnlyFree(v==='free')} opts=${[['free', rostered ? 'Free agents' : 'Likely available'],['all','Everyone']]}/></div>
+        ${!rostered ? html`<p class="note" style=${{marginTop:8}}>Connect your Sleeper league on the Trade tab to see exactly who's free in it. Until then, "likely available" leaves out roughly the top ${deep[pos]} ${pos}s by points this season.</p>` : null}</div>
+      <div class="panel" style=${{padding:0}}>${rows.length ? rows.map((x,i)=>{ const tr = trend ? trend[slOf[x.p.k]]||0 : 0; return row(x, i, html`${mine && mine.has(x.p.k) ? html` <span class="tag">yours</span>` : null}${tr>=500 ? html` <span class="tag new">+${tr>=1000 ? Math.round(tr/1000)+'k' : tr} adds</span>` : null}`); }) : html`<div class="empty" style=${{padding:16}}>No one fits at ${pos} this week.</div>`}</div>
+      <p class="note" style=${{padding:'0 4px'}}>Left off: players listed as out, anyone who didn't play in his team's last game, and backup QBs. Adds: Sleeper adds in the last 2 days.</p>${note}`; }
+  const rows = P.filter(x=>(pos==='ALL' || x.p.pos===pos) && (!nq || normName(x.p.n).includes(nq)) && (nq || !x.why)).sort((a,b)=>b.proj-a.proj).slice(0, 150);
+  return html`${head}<div class="panel"><h2>Projections · week ${W.wk}</h2><p class="sub">Every player's projected points this week in your scoring, with the stat line behind it.</p>
+      <div class="toolbar" style=${{marginTop:8}}><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setP} opts=${[['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
+        <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div></div>
+    <div class="panel" style=${{padding:0}}>${rows.map((x,i)=>row(x,i, mine && mine.has(x.p.k) ? html` <span class="tag">yours</span>` : null))}</div>${note}`;
 }
 
 function Trade({M, cfg, setCfg, players, slmap, fc, H, needH, hasFd, onOpen, onStar}){
@@ -2575,7 +2611,7 @@ const TABS = [
   ['chart','Chart', ico(html`<path d="M4 20V4M4 20h16"/><path d="M8 16h3M8 12h6M8 8h9"/>`)],
   ['trade','Trade', ico(html`<path d="M7 7h12l-3-3M17 17H5l3 3"/>`)],
   ['draft','Draft', ico(html`<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/>`)],
-  ['stream','Streamers', ico(html`<path d="M4 17l5-5 4 4 7-8M15 8h5v5"/>`)],
+  ['stream','This week', ico(html`<path d="M4 17l5-5 4 4 7-8M15 8h5v5"/>`)],
   ['compare','Compare', ico(html`<path d="M8 4v16M16 4v16M4 8h4M16 16h4"/>`)],
   ['format','Format', ico(html`<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>`)],
   ['method','Method', ico(html`<path d="M5 4h14v16H5z"/><path d="M9 8h6M9 12h6M9 16h4"/>`)] ];
@@ -2713,14 +2749,14 @@ function App(){
       <nav class="dtabs" aria-label="Sections">${TABS.map(([v,l])=>html`<button key=${v} aria-current=${view===v?'page':null} onClick=${()=>go(v)}>${l}</button>`)}</nav>
       ${st}<${ThemeBtn}/></div></header>
     <main class="wrap">
-      ${loaded && (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream') ? html`<div class="moreseg"><${Seg} label="More" value=${view} onChange=${go} opts=${[['stream','Streamers'],['compare','Compare'],['chart','Chart'],['format','Format'],['method','Method']]}/></div>` : null}
+      ${loaded && (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream') ? html`<div class="moreseg"><${Seg} label="More" value=${view} onChange=${go} opts=${[['stream','This week'],['compare','Compare'],['chart','Chart'],['format','Format'],['method','Method']]}/></div>` : null}
       ${!loaded ? html`<div class="panel empty"><b>Loading the board</b><span>Fetching the latest values.</span></div>`
         : view==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} mine=${mine} onOpen=${r=>setOpen(r.k)} go=${go}/>`
         : view==='board' ? html`<${Board} M=${M} status=${status} onOpen=${r=>setOpen(r.k)} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null} needPro=${()=>setWantPro(true)}/>`
         : view==='chart' ? html`<${Chart} M=${M} mine=${mine} onOpen=${r=>setOpen(r.k)}/>`
         : view==='trade' ? html`<${Trade} M=${M} cfg=${cfg} setCfg=${setCfg} players=${players} slmap=${D.slmap||null} fc=${D.fc||null} H=${hist && hist.key===histKey ? hist.H : null} needH=${()=>setWantHist(true)} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))} onOpen=${r=>setOpen(r.k)} onStar=${keys=>{ const s = new Set(keys); setMine(s); lsSet('dvb.mine', [...s]); }}/>`
         : view==='draft' ? html`<${Draft} M=${M} players=${players} cfg=${cfg} setCfg=${setCfg} D=${D} now=${now} onOpen=${r=>setOpen(r.k)}/>`
-        : view==='stream' ? html`<${Streamers} M=${M} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`
+        : view==='stream' ? html`<${ThisWeek} M=${M} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`
         : view==='compare' ? html`<${Compare} M=${M} players=${players} cfg=${cfg} keys=${cmp} setKeys=${setCmpK} onOpen=${r=>setOpen(r.k)}/>`
         : view==='format' ? html`<${FormatView} cfg=${cfg} setCfg=${setCfg} def=${def} canEdit=${canEdit} onSaveDef=${saveDef} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))}/>`
         : html`<${Method} M=${M} meta=${D.meta} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`}
