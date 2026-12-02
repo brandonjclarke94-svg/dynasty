@@ -2138,10 +2138,27 @@ function ThisWeek({M, players, cfg, D, onOpen}){
     return {wk, opp, imp, avg, home, kick, rankAl, lastW, qb1}; }, [sc, players, JSON.stringify(cfg)]);
   const MW = useMemo(()=>season ? wkMeans(players, season) : null, [players, season]);
   // every player's projection for this week, with why he might not play
-  const P = useMemo(()=>{ if(!W || !MW) return []; return players.map(p=>{ const t = p.team==='LAR' ? 'LA' : p.team, o = W.opp[t];
-      const pr = wkProject(p, season, MW); if(!pr) return null; const f = W.imp[t]!=null && W.avg ? Math.sqrt(W.imp[t]/W.avg) : 1, base = wkPts(pr.L, p.pos, cfg);
-      let why = null; if(!o) why = 'bye'; else if(p.inj) why = p.inj; else if(p.ovr && p.ovr.games>0) why = 'out'; else if(!p.wk || !p.wk[W.lastW[t]]) why = 'didn\'t play last game'; else if(p.pos==='QB' && (!W.qb1[t] || W.qb1[t].k!==p.k)) why = 'backup';
-      return {p, t, o, proj:why ? 0 : base*f, base, f, why, imp:W.imp[t], L:pr.L, gms:+((p.s||{})[season]||[])[0]||0, dr:o ? W.rankAl[o+p.pos] : null}; }).filter(Boolean); }, [W, MW, players, JSON.stringify(cfg)]);
+  // this week's news (written daily by the update): status for the next game and, where reporting gives it, a role change
+  const WN = D.week && D.week.wk===W?.wk ? (D.week.rows||{}) : {};
+  const P = useMemo(()=>{ if(!W || !MW) return [];
+    const raw = players.map(p=>{ const t = p.team==='LAR' ? 'LA' : p.team, o = W.opp[t], n = WN[p.k];
+      const pr = wkProject(p, season, MW); if(!pr) return null; const f = W.imp[t]!=null && W.avg ? Math.sqrt(W.imp[t]/W.avg) : 1;
+      const back = n && (n.status==='playing' || n.status==='questionable');
+      let why = null; if(!o) why = 'bye'; else if(p.inj && !back) why = p.inj; else if(n && (n.status==='out' || n.status==='doubtful')) why = n.status; else if(p.ovr && p.ovr.games>0 && !back) why = 'out';
+      else if(!back && (!p.wk || !p.wk[W.lastW[t]])) why = 'didn\'t play last game'; else if(p.pos==='QB' && !back && (!W.qb1[t] || W.qb1[t].k!==p.k)) why = 'backup';
+      const L = {...pr.L}; if(n && n.role && isFinite(n.role)) ['att','py','ptd','pint','fdP','sk','car','ry','rtd','fdU','tg','rec','recy','rectd','fdR','fl'].forEach(k=>L[k] *= n.role);
+      return {p, t, o, f, why, n, L, imp:W.imp[t], gms:+((p.s||{})[season]||[])[0]||0, dr:o ? W.rankAl[o+p.pos] : null}; }).filter(Boolean);
+    // a backfield or receiver room can only share so much work: when the players expected to play add up to more carries
+    // or targets than the team has been giving that group, scale them back (half-way, the strength that tested best on
+    // 2026 weeks 4-13: it splits a returning starter and the player who filled in instead of giving both the full load)
+    const lastW = Math.max(0, ...Object.values(W.lastW)), tu = {};
+    players.forEach(p=>Object.entries(p.wk||{}).forEach(([w, a])=>{ const l = unpack(a); if(!l || !l.g) return; const t = p.team==='LAR' ? 'LA' : p.team, wt = Math.pow(0.5, (lastW - +w)/4), x = tu[t] = tu[t] || {car:0, tg:0, ws:{}};
+      if(p.pos==='RB') x.car += wt*l.car; if(p.pos!=='QB') x.tg += wt*l.tg; x.ws[w] = wt; }));
+    Object.values(tu).forEach(x=>{ const ws = Object.values(x.ws).reduce((s,v)=>s+v,0)||1; x.car /= ws; x.tg /= ws; });
+    const sum = {}; raw.forEach(x=>{ if(x.why) return; const s = sum[x.t] = sum[x.t] || {car:0, tg:0}; if(x.p.pos==='RB') s.car += x.L.car; if(x.p.pos!=='QB') s.tg += x.L.tg; });
+    return raw.map(x=>{ if(!x.why && x.p.pos!=='QB' && tu[x.t] && sum[x.t]){ const sc = x.p.pos==='RB' && sum[x.t].car>0 ? Math.sqrt(tu[x.t].car/sum[x.t].car) : 1, st = sum[x.t].tg>0 ? Math.sqrt(tu[x.t].tg/sum[x.t].tg) : 1;
+        ['car','ry','rtd','fdU'].forEach(k=>x.L[k] *= sc); ['tg','rec','recy','rectd','fdR'].forEach(k=>x.L[k] *= st); x.L.fl *= (sc+st)/2; }
+      return {...x, proj:x.why ? 0 : wkPts(x.L, x.p.pos, cfg)*x.f}; }); }, [W, MW, players, JSON.stringify(cfg), D.week]);
   const uid = S0.conn && S0.conn.uid, L = S0.L;
   const rostered = useMemo(()=>{ if(!L || !L.rosters) return null; const s = new Set(); L.rosters.forEach(r=>(r.players||[]).forEach(id=>{ const k = idx[id]; if(k) s.add(k); })); return s; }, [L, idx]);
   const mine = useMemo(()=>{ if(!L || !L.rosters || !uid) return null; const r = L.rosters.find(x=>x.owner_id===uid || (x.co_owners||[]).includes(uid)); return r ? new Set((r.players||[]).map(id=>idx[id]).filter(Boolean)) : null; }, [L, uid, idx]);
@@ -2154,11 +2171,11 @@ function ThisWeek({M, players, cfg, D, onOpen}){
   const isFree = x => rostered ? !rostered.has(x.p.k) : prk[x.p.k] > deep[x.p.pos];
   const statTxt = x => { const L = x.L, f = x.f; return x.p.pos==='QB' ? `${fmt(L.py*f,0)} pass yds, ${fmt(L.ptd*f,1)} TD${L.ry>8 ? ', '+fmt(L.ry*f,0)+' rush' : ''}` : x.p.pos==='RB' ? `${fmt(L.car*f,1)} car, ${fmt((L.ry+L.recy)*f,0)} yds, ${fmt(L.rec*f,1)} rec` : `${fmt(L.tg*f,1)} tgt, ${fmt(L.rec*f,1)} rec, ${fmt(L.recy*f,0)} yds`; };
   const row = (x, i, extra) => html`<button key=${x.p.k} class="row" onClick=${()=>open(x)}><span class="rk">${i+1}</span>
-      <span style=${{minWidth:0}}><div class="nm">${x.p.n}${extra||null}${x.why ? html` <span class="tag inj">${x.why}</span>` : null}</div>
-        <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}</div></span>
+      <span style=${{minWidth:0}}><div class="nm">${x.p.n}${extra||null}${x.why ? html` <span class="tag inj">${x.why}</span>` : x.n && x.n.status==='questionable' ? html` <span class="tag inj">Q</span>` : null}</div>
+        <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}</div>${x.n && x.n.note ? html`<div class="note" style=${{marginTop:2}}>${x.n.note}</div>` : null}</span>
       <span class="mono" style=${{textAlign:'right'}}>${x.why ? '–' : fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`;
   const head = html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['stream','Streamers'],['lineup','My lineup']]}/></div>`;
-  const note = html`<p class="note" style=${{padding:'0 4px'}}>Projection: each player's expected stat line from his recent usage (attempts, carries, targets; recent games count more, last season counts as 2 games) times his efficiency pulled toward his position's average, scored in your format and adjusted for his team's expected points from the betting lines. Tested on 2018-25 and on this season (not used to build it): it beat each player's season average (average miss 5.5 vs 5.8 points a game). One game is still mostly luck: treat close calls as coin flips.</p>`;
+  const note = html`<p class="note" style=${{padding:'0 4px'}}>Projection: each player's expected stat line from his recent usage (attempts, carries, targets; recent games count more, last season counts as 2 games) times his efficiency pulled toward his position's average, scored in your format and adjusted for his team's expected points from the betting lines. Tested on 2018-25 and on this season (not used to build it): it beat each player's season average (average miss 5.5 vs 5.8 points a game). Team usage is shared: when the players expected to play add up to more carries or targets than the team has been giving them, they're scaled back. News from the daily update (who's out, who's back, role changes) is applied, with the reason shown under the player. One game is still mostly luck: treat close calls as coin flips.</p>`;
   if(sub==='lineup'){
     if(!mine) return html`${head}<div class="panel empty"><b>Connect your Sleeper league</b><span>On the Trade tab: enter your username and pick a league. Your best lineup for week ${W.wk} shows up here.</span></div>`;
     const my = P.filter(x=>mine.has(x.p.k)), rows = my.map(x=>({...x, pos:x.p.pos})), lu = lineup(rows, cfg, r=>r.proj), st = rows.filter(r=>lu.used.has(r)).sort((a,b)=>POS.indexOf(a.pos)-POS.indexOf(b.pos) || b.proj-a.proj), bn = rows.filter(r=>!lu.used.has(r)).sort((a,b)=>b.proj-a.proj);
@@ -2642,7 +2659,7 @@ function App(){
           const r = await fetch('data.json', {cache:'no-store'}); if(!r.ok) throw new Error('no data');
           const d = await r.json(), o = {};
           ['meta','adj','defaults','classes','injuries','outlook',...POS].forEach(k=>{ o[k] = d[k]||null; o['_'+k] = true; });
-          if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects;
+          if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects;
           fetch('fc.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.v && alive) setD(o2=>({...o2, fc:f})); }).catch(()=>{});   // public trade values (FantasyCalc), refreshed daily
           setD(o);
           fetch('comps.json').then(x=>x.ok?x.json():null).then(c=>{ if(c && c.v===2 && alive) setD(o2=>({...o2, comps:c})); }).catch(()=>{});
@@ -2655,6 +2672,7 @@ function App(){
       unsubs.push(db.doc('board/fc').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.v) setD(o=>({...o, fc:d})); }, ()=>{}));   // public trade values (FantasyCalc)
       unsubs.push(db.doc('board/prospects').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, prospects:d})); }, ()=>{}));   // next year's college prospects
       unsubs.push(db.doc('board/slmap').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d) setD(o=>({...o, slmap:d})); }, ()=>{}));   // Sleeper ids (older boards)
+      unsubs.push(db.doc('board/week').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, week:d})); }, ()=>{}));   // this week's player news (status, role)
       unsubs.push(db.doc('board/sched').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.games) setD(o=>({...o, sched:d})); }, ()=>{}));   // this season's schedule and betting lines (Streamers)
       unsubs.push(db.doc('board/ecr0').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d) setD(o=>({...o, ecr0:d})); }, ()=>{}));   // optional: report card
       // comparable-players library, stored in four parts (optional: the board works without it)
