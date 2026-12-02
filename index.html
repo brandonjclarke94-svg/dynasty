@@ -2726,7 +2726,7 @@ function App(){
         : html`<${Method} M=${M} meta=${D.meta} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`}
     </main>
     <nav class="tabs" aria-label="Sections"><div class="wrap">${[TABS[0], TABS[1], TABS[3], TABS[4], ['more','More', ico(html`<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`)]].map(([v,l,ic])=>{ const cur = v==='more' ? (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream') : view===v;
-      return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (view==='method'||view==='chart'||view==='compare'||view==='stream' ? view : 'format') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
+      return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (view==='method'||view==='chart'||view==='compare'||view==='format' ? view : 'stream') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
     ${openRow ? html`<${Sheet} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}`;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
