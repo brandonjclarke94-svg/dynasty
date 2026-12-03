@@ -490,6 +490,9 @@ button.row{cursor:pointer}
 .linkbtn{background:none;border:0;padding:0;color:var(--ink);font:inherit;font-weight:700;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 table.cmp{width:100%;border-collapse:collapse;font-size:13px;font-family:var(--f-body,inherit)}table.cmp td{font-variant-numeric:tabular-nums}table.cmp th,table.cmp td{padding:6px 5px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
 table.cmp th,table.cmp td,table.cmp b{font-family:var(--f-body)!important}table.cmp th{font-size:11px;color:var(--muted);font-weight:600}table.cmp td.up{color:var(--good);font-weight:700}table.cmp .note{font-size:11px;margin:0;font-weight:400;color:var(--muted)}
+.tag.sig.buy{background:var(--good-bg);color:var(--good)}.tag.sig.sell{background:var(--bad-bg);color:var(--bad,#d9534f)}
+.verdict .vline{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.verdict .vline b{font-size:18px}.verdict .vline.buy b{color:var(--good)}.verdict .vline.sell b{color:var(--bad,#d9534f)}.verdict .vline span{color:var(--muted);font-size:13px}
+.vchain{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px}.vchip{display:inline-flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;padding:3px 8px;background:var(--bg2)}.vchip span{font-size:10px;color:var(--muted)}.vchip b{font-size:14px;font-variant-numeric:tabular-nums}.vchain .arr{color:var(--muted)}.vchain .unit{font-size:11px;color:var(--muted);margin-left:2px}
 </style>
 
 <div id="root"></div>
@@ -1096,7 +1099,7 @@ function Row({r, top, onOpen, posView, mv, eg, star}){
   return html`<button class=${'row'+(r.tier<=2 ? ' elite' : '')} onClick=${()=>onOpen(r)}>
     <span class="rk">${r.rank}</span>
     <span style=${{minWidth:0}}>
-      <div class="nm">${star ? html`<span class="star" aria-label="In My players">★</span> ` : null}${r.n}</div>
+      <div class="nm">${star ? html`<span class="star" aria-label="In My players">★</span> ` : null}${r.n}${r.st && r.st.ecrB ? html` <${SigTag} s=${signalOf(r)}/>` : null}</div>
       <div class="meta"><span class="mob"><${PosTag} p=${r.pos} n=${r.prank}/></span><${TeamTag} t=${r.team}/><span class="mob">${fmt(r.ageNow,1)}</span>${l ? html`<span class="mob">${fmt(l.ppg,1)} ppg</span>` : null}
         ${r.inj ? html`<span class="tag inj">${r.inj}</span>` : null}
         ${left ? html`<span class="tag inj" title=${r.ovr.note||''}>Out ~${left}g${r.ovr.auto?' · news':''}</span>` : null}
@@ -1174,6 +1177,7 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
       <div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${posOpts}/>
         </div>
       <div class="controls">
+        <${ProfilePick} cfg=${cfg} setCfg=${setCfg}/>
         <select class="sel" aria-label="View" value=${sort} onChange=${e=>{ setSort(e.target.value); setLim(150); }}>
           ${[['rank','My ranks'], ...(M.w30?[['up','Risers · 30 days'],['down','Fallers · 30 days']]:[]), ...(hasEcr?[['above','Above consensus'],['below','Below consensus']]:[]), ...(M.rows.some(r=>r.pubPos)?[['pabove','Above public market'],['pbelow','Below public market']]:[])].map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}
         </select>
@@ -1498,6 +1502,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
   return html`<div class="scrim" onClick=${e=>{ if(e.target===e.currentTarget) onClose(); }}>
    <div class="sheet" role="dialog" aria-modal="true" aria-label=${r.n}>
     <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} onCompare=${onCompare} sub=${r.tier===99?'depth':'tier '+r.tier}/>
+    <${Verdict} r=${r} M=${M}/>
     <p class="note">${fmtSummary(M.cfg)}. ${r.dp ? 'Drafted pick '+r.dp+' overall.' : 'Draft slot unknown.'}${r.ecrRank ? ` Expert consensus #${r.ecrRank} (${r.pos}${r.ecrPos}), for comparison only.` : ''}${r.pubPos ? ` Public trade market (FantasyCalc): ${r.pos}${r.pubPos}, worth ${fmtV(r.pubV)} on this board's scale.` : ''}</p>
     ${r.pubFlag ? html`<p class=${'mktnote '+r.pubFlag}>The board and the public market disagree a lot here: board ${r.pos}${r.prank} (${fmtV(r.v)}), market ${r.pos}${r.pubPos} (${fmtV(r.pubV)}). ${r.pubFlag==='above' ? 'Either the market is missing something the stats show, or it knows something they don\'t (role, injury, age): worth a news check before you buy.' : 'The market likes him more than his production does: a sell candidate, unless there\'s news behind it.'}</p>` : null}
     <div class="sec"><span class="eyebrow">Profile</span><div class="charts"><${ValueHistory} r=${r} H=${H}/><${PpgChart} r=${r} M=${M}/><${CareerChart} r=${r}/></div></div>
@@ -2202,6 +2207,100 @@ function ThisWeek({M, players, cfg, D, onOpen}){
     <div class="panel" style=${{padding:0}}>${rows.map((x,i)=>row(x,i, mine && mine.has(x.p.k) ? html` <span class="tag">yours</span>` : null))}</div>${note}`;
 }
 
+// ---------- Buy / Sell signals ----------
+// When the board's own position rank (before the expert blend) and the expert consensus rank disagree, how often did the
+// player end up on the board's side of the market? Backtest 2020-23 (end of season and week 8), superflex and 1QB,
+// players inside the top 30 QB / 50 RB / 60 WR / 24 TE on either list, judged on the next two seasons' points above
+// replacement. "Beat the market" = finished better than the experts' position rank (buy) or worse (sell).
+//   Sell: board lower by 1.15-1.6x and 3+ spots: 65% (434); by 1.6x+ and 3+ spots: 71% (329)
+//   Buy:  board higher by 1.3x+ and 6+ spots: 66% (482)
+//   No signal: board higher by less (under 1.3x or under 6 spots): 36-42% (480), the experts' price was usually right;
+//              board lower by under 3 spots: 59% (113), too small to act on
+// Same picture at every position. FantasyCalc (real trades) has no history to test, so it's shown beside, not scored.
+const SIG_LIM = {QB:30, RB:50, WR:60, TE:24};
+function signalOf(r){ const e = r && r.st && r.st.ecrB; if(!e || !e.bRank || !e.eRank || !SIG_LIM[r.pos]) return null;
+  const b = e.bRank, x = e.eRank, fc = r.pubPos || null; if(Math.min(b, x) > SIG_LIM[r.pos]) return null;
+  let kind = 'fair', hit = null, n = null, why;
+  if(b > x && b/x >= 1.15 && b-x >= 3){ kind = 'sell'; [hit, n] = b/x >= 1.6 ? [.705, 329] : [.647, 434];
+    why = `Board ${r.pos}${b}, experts ${r.pos}${x}: when the board was this much lower, the player finished below the experts' spot ${Math.round(100*hit)}% of the time.`; }
+  else if(x > b && x/b >= 1.3 && x-b >= 6){ kind = 'buy'; hit = .662; n = 482;
+    why = `Board ${r.pos}${b}, experts ${r.pos}${x}: when the board was this much higher, the player beat the experts' spot ${Math.round(100*hit)}% of the time.`; }
+  else if(x > b && x/b >= 1.15) why = `The board is a little above the experts (${r.pos}${b} vs ${r.pos}${x}), but gaps this small went the experts' way about 6 times in 10: no edge.`;
+  else if(b > x && b/x >= 1.15) why = `The board is a little below the experts (${r.pos}${b} vs ${r.pos}${x}): too close to act on.`;
+  else why = `Board ${r.pos}${b} and experts ${r.pos}${x} agree closely.`;
+  const fcSide = fc && fc!==b && fc!==x ? (Math.abs(Math.log(fc/b)) < Math.abs(Math.log(fc/x)) ? 'board' : 'experts') : null;
+  return {kind, hit, n, b, e:x, fc, fcSide, why}; }
+function SigTag({s}){ if(!s || s.kind==='fair') return null; return html`<span class=${'tag sig '+s.kind} title=${s.why}>${s.kind==='buy'?'Buy':'Sell'} ${Math.round(100*s.hit)}%</span>`; }
+
+// one line at the top of the player card, plus the value chain at a glance
+function Verdict({r, M}){ const s = signalOf(r), st = r.st||{}, w = r.w||{};
+  const ppg = [['His record', w.den ? w.ppg : null], ['Padded', st.rookie ? null : st.shrunk], [st.rookie ? 'Draft-slot guess' : '+ draft capital', st.prior!=null && st.lam>0.005 ? st.pre : (st.rookie ? st.target : null)], ['Expected', st.ppg]].filter(x=>x[1]!=null && isFinite(x[1]));
+  const val = [['Formula', st.ecrB ? st.ecrB.before : null], ['+ experts', st.ecrB ? st.ecrB.after : null], ['Final', r.v]].filter(x=>x[1]!=null && isFinite(x[1]));
+  const chip = (l, v, f) => html`<span class="vchip"><span>${l}</span><b>${f(v)}</b></span>`;
+  return html`<div class="sec verdict">
+    ${s ? html`<div class=${'vline '+s.kind}><b>${s.kind==='buy' ? 'Buy' : s.kind==='sell' ? 'Sell' : 'Fair'}</b><span>Board ${r.pos}${s.b} · Experts ${r.pos}${s.e}${s.fc ? ' · FantasyCalc '+r.pos+s.fc : ''}</span></div>
+      <p class="note" style=${{margin:'4px 0 0'}}>${s.why}${s.fcSide ? ` FantasyCalc's trade market sides with the ${s.fcSide==='board' ? 'board' : 'experts'}.` : ''}</p>` : null}
+    ${ppg.length ? html`<div class="vchain" aria-label="Points per game, step by step">${ppg.map(([l,v],i)=>html`${i ? html`<span class="arr">→</span>` : null}${chip(l, v, x=>fmt(x,1))}`)}<span class="unit">PPG</span></div>` : null}
+    ${val.length>1 ? html`<div class="vchain" aria-label="Value, step by step">${val.map(([l,v],i)=>html`${i ? html`<span class="arr">→</span>` : null}${chip(l, v, fmtV)}`)}<span class="unit">value</span></div>` : null}
+    <p class="note" style=${{margin:'6px 0 0'}}>Every step is worked out under "How the value is built" below.</p></div>`; }
+
+// ---------- Buy / Sell board ----------
+function Market({M, players, D, onOpen}){
+  const S0 = useSleeper(), [dir, setDir] = useState(()=>lsGet('dvb.mktDir', 'sell')), [scope, setScope] = useState('all'), [pos, setPos] = useState('ALL');
+  const setD_ = v => { setDir(v); lsSet('dvb.mktDir', v); setScope(scope==='all' ? 'all' : v==='sell' ? 'mine' : 'others'); };
+  const idx = useMemo(()=>slIndex(players, D.slmap), [players, D.slmap]), uid = S0.conn && S0.conn.uid, L = S0.L;
+  const owner = useMemo(()=>{ if(!L || !L.rosters) return null; const users = Object.fromEntries((L.users||[]).map(u=>[u.user_id, (u.metadata&&u.metadata.team_name)||u.display_name])), m = {};
+    L.rosters.forEach(r=>(r.players||[]).forEach(id=>{ const k = idx[id]; if(k) m[k] = {mine: r.owner_id===uid || (r.co_owners||[]).includes(uid), name: users[r.owner_id] || 'Team '+r.roster_id}; })); return m; }, [L, idx, uid]);
+  if(M.redraft) return html`<div class="panel empty"><b>Dynasty only</b><span>Buy/Sell compares long-term values; switch the league type to dynasty in Format.</span></div>`;
+  const rows = M.rows.map(r=>({r, s:signalOf(r)})).filter(x=>x.s && x.s.kind===dir && (pos==='ALL' || x.r.pos===pos))
+    .filter(x=>scope==='all' || !owner ? true : scope==='mine' ? owner[x.r.k] && owner[x.r.k].mine : owner[x.r.k] && !owner[x.r.k].mine)
+    .sort((a,b)=>b.s.hit-a.s.hit || Math.abs(Math.log(b.s.e/b.s.b))-Math.abs(Math.log(a.s.e/a.s.b)));
+  const sc = owner ? [['all','Everyone'],['mine', dir==='sell' ? 'My roster' : 'Mine'],['others', dir==='buy' ? 'Other rosters' : 'Others']] : null;
+  return html`<div class="panel"><h2>Buy / Sell</h2>
+      <p class="sub">${dir==='sell' ? 'Players the board ranks well below the expert consensus. When that happened in the past, the player usually finished below where the experts had him: sell before the market catches up.' : 'Players the board ranks above the expert consensus by a margin that has paid off in the past: buy at the market price.'}</p>
+      <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Signal" value=${dir} onChange=${setD_} opts=${[['sell','Sell'],['buy','Buy']]}/>
+        ${sc ? html`<${Seg} label="Whose players" value=${scope} onChange=${setScope} opts=${sc}/>` : null}
+        <${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
+      ${!owner ? html`<p class="note" style=${{marginTop:8}}>Connect your Sleeper league on the Trade tab to split this into your roster (what to sell) and everyone else's (what to buy).</p>` : null}</div>
+    <div class="panel" style=${{padding:0}}>${rows.length ? rows.slice(0,80).map((x,i)=>html`<button key=${x.r.k} class="row" onClick=${()=>onOpen(x.r)}><span class="rk">${i+1}</span>
+        <span style=${{minWidth:0}}><div class="nm">${x.r.n} <${SigTag} s=${x.s}/>${owner && owner[x.r.k] ? html` <span class="tag">${owner[x.r.k].mine ? 'yours' : owner[x.r.k].name}</span>` : null}</div>
+          <div class="meta"><${PosTag} p=${x.r.pos} n=${x.r.prank}/><${TeamTag} t=${x.r.team}/><span>${fmt(x.r.ageNow,1)}</span><span>board ${x.r.pos}${x.s.b} · experts ${x.r.pos}${x.s.e}${x.s.fc ? ' · FC '+x.r.pos+x.s.fc : ''}</span>${x.s.fcSide ? html`<span>FC sides with ${x.s.fcSide}</span>` : null}</div></span>
+        <span class="mono" style=${{textAlign:'right'}}>${fmtV(x.r.v)}</span></button>`) : html`<div class="empty" style=${{padding:16}}>No ${dir} signals${scope!=='all' ? ' here' : ''} right now.</div>`}</div>
+    <details class="panel note"><summary><b>How reliable is this?</b></summary>
+      <p class="sub" style=${{marginTop:8}}>Tested on boards rebuilt at the end of 2020-23 and at week 8 of 2021-23, in superflex and 1QB, against the next two seasons. Board ranks here are the board's own, before it blends in the experts.</p>
+      <div class="tscroll"><table class="cmp"><thead><tr><th>Board vs experts</th><th>Beat the market</th><th>Cases</th></tr></thead><tbody>
+        <tr><td>Lower by 1.6×+ (3+ spots)</td><td>71% (sell)</td><td>329</td></tr><tr><td>Lower by 1.15–1.6× (3+ spots)</td><td>65% (sell)</td><td>434</td></tr>
+        <tr><td>Lower by under 3 spots</td><td>59% (no signal)</td><td>113</td></tr>
+        <tr><td>Higher by 1.3×+ (6+ spots)</td><td>66% (buy)</td><td>482</td></tr><tr><td>Higher by less</td><td>36–42% (no signal)</td><td>480</td></tr>
+      </tbody></table></div>
+      <p class="note">The board is good at spotting players the market is too high on (age, thin production, a lucky year), and at real gaps where it likes someone more. When it likes a player only a little more than the experts do, the experts were usually right, so those get no signal. FantasyCalc (real trades) has no history to test, so it's shown for reference.</p></details>`;
+}
+
+// ---------- Shortlist: the players you've starred ----------
+function Shortlist({M, mine, starAt, onOpen, onStar}){
+  const rows = M.rows.filter(r=>mine.has(r.k)).sort((a,b)=>b.v-a.v);
+  if(!rows.length) return html`<div class="panel empty"><b>No players on your shortlist</b><span>Tap ★ on any player's card to track him here.</span></div>`;
+  return html`<div class="panel"><h2>Shortlist</h2><p class="sub">Players you've starred: value now, the change since you added him and over the last month, and any buy/sell signal.</p></div>
+    <div class="panel" style=${{padding:0}}>${rows.map((r,i)=>{ const a = starAt[r.k], since = a && a.v!=null ? r.v - a.v : null, s = M.redraft ? null : signalOf(r);
+      return html`<button key=${r.k} class="row" onClick=${()=>onOpen(r)}><span class="rk">${i+1}</span>
+        <span style=${{minWidth:0}}><div class="nm">${r.n} <${SigTag} s=${s}/></div>
+          <div class="meta"><${PosTag} p=${r.pos} n=${r.prank}/><${TeamTag} t=${r.team}/><span>#${r.rank}</span>${since!=null && Math.abs(since)>=0.5 ? html`<span>since added ${new Date(a.at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}: <b class=${since>0?'up':'dn'}>${since>0?'+':''}${fmt(since)}</b></span>` : null}${r.d30!=null && Math.abs(r.d30)>=0.5 ? html`<span>since wk ${M.w30}: <b class=${r.d30>0?'up':'dn'}>${r.d30>0?'+':''}${fmt(r.d30)}</b></span>` : null}</div></span>
+        <span class="mono" style=${{textAlign:'right'}}>${fmtV(r.v)}</span></button>`; })}</div>`;
+}
+
+// ---------- Format profiles (one per league) ----------
+function Profiles({cfg, setCfg}){
+  const [list, setList] = useState(()=>lsGet('dvb.profiles', [])), [name, setName] = useState('');
+  const save = l => { setList(l); lsSet('dvb.profiles', l); };
+  const same = p => JSON.stringify(p.cfg)===JSON.stringify(cfg);
+  return html`<div class="panel"><span class="eyebrow">Format profiles</span><p class="sub">Save this format under a name (one per league) and switch between them in one tap here or on the Rankings page.</p>
+    ${list.length ? html`<div style=${{display:'flex',flexWrap:'wrap',gap:6,marginTop:8}}>${list.map((p,i)=>html`<span key=${p.name} style=${{display:'inline-flex',gap:2}}><button class=${'btn'+(same(p)?' primary':'')} onClick=${()=>setCfg({...p.cfg})}>${p.name}</button><button class="btn" aria-label=${'Delete '+p.name} onClick=${()=>save(list.filter((_,j)=>j!==i))}>×</button></span>`)}</div>` : null}
+    <div style=${{display:'flex',gap:6,marginTop:8}}><input class="search" placeholder="Name, e.g. UFFA" value=${name} onInput=${e=>setName(e.target.value)} style=${{flex:1}}/>
+      <button class="btn primary" disabled=${!name.trim()} onClick=${()=>{ const n = name.trim(); save([...list.filter(p=>p.name!==n), {name:n, cfg:{...cfg}}]); setName(''); }}>Save current</button></div></div>`; }
+function ProfilePick({cfg, setCfg}){ const list = lsGet('dvb.profiles', []); if(!list.length) return null; const cur = list.find(p=>JSON.stringify(p.cfg)===JSON.stringify(cfg));
+  return html`<select class="search" aria-label="Format profile" value=${cur ? cur.name : ''} onChange=${e=>{ const p = list.find(x=>x.name===e.target.value); if(p) setCfg({...p.cfg}); }} style=${{maxWidth:170}}>
+    ${!cur ? html`<option value="">Custom format</option>` : null}${list.map(p=>html`<option key=${p.name} value=${p.name}>${p.name}</option>`)}</select>`; }
+
 function Trade({M, cfg, setCfg, players, slmap, fc, H, needH, hasFd, onOpen, onStar}){
   const S = useSleeper();
   const idx = useMemo(()=>slIndex(players, slmap), [players, slmap]);
@@ -2387,7 +2486,7 @@ function FormatView({cfg, setCfg, def, canEdit, onSaveDef, hasFd}){
   const set = (k,v) => setCfg({...cfg, [k]:v});
   const qbMode = cfg.qb>=2 ? '2qb' : cfg.sf ? 'sf' : '1qb';
   const F_ = ({label, hint, children}) => html`<div class="fld"><label>${label}${hint?html`<span class="hint">${hint}</span>`:null}</label>${children}</div>`;
-  return html`<div class="panel"><h2>Your league format</h2><p class="sub">Values recalculate as you change these. Your choices stay on this device.</p>
+  return html`<${Profiles} cfg=${cfg} setCfg=${setCfg}/><div class="panel"><h2>Your league format</h2><p class="sub">Values recalculate as you change these. Your choices stay on this device.</p>
       <h3>Quick start</h3><div class="presets">${Object.keys(PRESETS).map(n=>html`<button class="btn" key=${n} onClick=${()=>setCfg({...cfg, ...PRESETS[n]})}>${n}</button>`)}</div></div>
     <div class="panel fgrid"><h2>Roster</h2>
       <${F_} label="Teams"><${Seg} label="Teams" value=${cfg.teams} onChange=${v=>set('teams',v)} opts=${[[8,'8'],[10,'10'],[12,'12'],[14,'14'],[16,'16']]}/></${F_}>
@@ -2601,7 +2700,7 @@ function Chart({M, mine, onOpen}){
     <div class="cnarrow">${bands.map(x=>html`<section key=${x.b.lo} class="band"><div class="bh"><span>${rng(x.b)}</span><i></i></div><div class="bgrid">${x.all.map(card)}</div></section>`)}</div>
   </div>`;
 }
-const VIEWS = ['home','board','chart','trade','draft','compare','stream','format','method'];
+const VIEWS = ['home','board','chart','trade','draft','compare','stream','market','short','format','method'];
 const ico = d => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 // Sparkline (pattern from 21st.dev Spark Table): points per game over the last three seasons, oldest first, tinted by direction.
 function Spark({vals}){
@@ -2631,6 +2730,8 @@ const TABS = [
   ['trade','Trade', ico(html`<path d="M7 7h12l-3-3M17 17H5l3 3"/>`)],
   ['draft','Draft', ico(html`<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/>`)],
   ['stream','This week', ico(html`<path d="M4 17l5-5 4 4 7-8M15 8h5v5"/>`)],
+  ['market','Buy/Sell', ico(html`<path d="M4 16l5-5 3 3 8-8M4 20h16"/>`)],
+  ['short','Shortlist', ico(html`<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>`)],
   ['compare','Compare', ico(html`<path d="M8 4v16M16 4v16M4 8h4M16 16h4"/>`)],
   ['format','Format', ico(html`<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>`)],
   ['method','Method', ico(html`<path d="M5 4h14v16H5z"/><path d="M9 8h6M9 12h6M9 16h4"/>`)] ];
@@ -2643,7 +2744,8 @@ function App(){
   const [cmp, setCmp] = useState(()=>lsGet('dvb.cmp', []));
   const setCmpK = k => { setCmp(k); lsSet('dvb.cmp', k); };
   const [mine, setMine] = useState(()=>new Set(lsGet('dvb.mine', [])));
-  const toggleMine = k => { const s = new Set(mine); s.has(k) ? s.delete(k) : s.add(k); setMine(s); lsSet('dvb.mine', [...s]); };
+  const [starAt, setStarAt] = useState(()=>lsGet('dvb.starAt', {}));   // value and date when each player was starred (Shortlist)
+  const toggleMine = k => { const s = new Set(mine), a = {...starAt}; if(s.has(k)){ s.delete(k); delete a[k]; } else { s.add(k); const r = M && M.rows.find(x=>x.k===k); a[k] = {v:r ? r.v : null, at:Date.now()}; } setMine(s); lsSet('dvb.mine', [...s]); setStarAt(a); lsSet('dvb.starAt', a); };
   const [canEdit, setCanEdit] = useState(false);
   const [status, setStatus] = useState({busy:false, done:0, total:0, err:null});
   const dbRef = useRef(null);
@@ -2771,20 +2873,22 @@ function App(){
       <nav class="dtabs" aria-label="Sections">${TABS.map(([v,l])=>html`<button key=${v} aria-current=${view===v?'page':null} onClick=${()=>go(v)}>${l}</button>`)}</nav>
       ${st}<${ThemeBtn}/></div></header>
     <main class="wrap">
-      ${loaded && (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream') ? html`<div class="moreseg"><${Seg} label="More" value=${view} onChange=${go} opts=${[['stream','This week'],['compare','Compare'],['chart','Chart'],['format','Format'],['method','Method']]}/></div>` : null}
+      ${loaded && (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream'||view==='market'||view==='short') ? html`<div class="moreseg"><${Seg} label="More" value=${view} onChange=${go} opts=${[['stream','This week'],['market','Buy/Sell'],['short','Shortlist'],['compare','Compare'],['chart','Chart'],['format','Format'],['method','Method']]}/></div>` : null}
       ${!loaded ? html`<div class="panel empty"><b>Loading the board</b><span>Fetching the latest values.</span></div>`
         : view==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} mine=${mine} onOpen=${r=>setOpen(r.k)} go=${go}/>`
         : view==='board' ? html`<${Board} M=${M} status=${status} onOpen=${r=>setOpen(r.k)} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null} needPro=${()=>setWantPro(true)}/>`
         : view==='chart' ? html`<${Chart} M=${M} mine=${mine} onOpen=${r=>setOpen(r.k)}/>`
         : view==='trade' ? html`<${Trade} M=${M} cfg=${cfg} setCfg=${setCfg} players=${players} slmap=${D.slmap||null} fc=${D.fc||null} H=${hist && hist.key===histKey ? hist.H : null} needH=${()=>setWantHist(true)} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))} onOpen=${r=>setOpen(r.k)} onStar=${keys=>{ const s = new Set(keys); setMine(s); lsSet('dvb.mine', [...s]); }}/>`
         : view==='draft' ? html`<${Draft} M=${M} players=${players} cfg=${cfg} setCfg=${setCfg} D=${D} now=${now} onOpen=${r=>setOpen(r.k)}/>`
+        : view==='market' ? html`<${Market} M=${M} players=${players} D=${D} onOpen=${r=>setOpen(r.k)}/>`
+        : view==='short' ? html`<${Shortlist} M=${M} mine=${mine} starAt=${starAt} onOpen=${r=>setOpen(r.k)}/>`
         : view==='stream' ? html`<${ThisWeek} M=${M} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`
         : view==='compare' ? html`<${Compare} M=${M} players=${players} cfg=${cfg} keys=${cmp} setKeys=${setCmpK} onOpen=${r=>setOpen(r.k)}/>`
         : view==='format' ? html`<${FormatView} cfg=${cfg} setCfg=${setCfg} def=${def} canEdit=${canEdit} onSaveDef=${saveDef} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))}/>`
         : html`<${Method} M=${M} meta=${D.meta} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`}
     </main>
-    <nav class="tabs" aria-label="Sections"><div class="wrap">${[TABS[0], TABS[1], TABS[3], TABS[4], ['more','More', ico(html`<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`)]].map(([v,l,ic])=>{ const cur = v==='more' ? (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream') : view===v;
-      return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (view==='method'||view==='chart'||view==='compare'||view==='format' ? view : 'stream') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
+    <nav class="tabs" aria-label="Sections"><div class="wrap">${[TABS[0], TABS[1], TABS[3], TABS[4], ['more','More', ico(html`<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`)]].map(([v,l,ic])=>{ const cur = v==='more' ? (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream'||view==='market'||view==='short') : view===v;
+      return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (['method','chart','compare','format','market','short'].includes(view) ? view : 'stream') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
     ${openRow ? html`<${Sheet} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}`;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
