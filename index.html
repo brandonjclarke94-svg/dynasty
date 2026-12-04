@@ -2124,6 +2124,7 @@ function Compare({M, players, cfg, keys, setKeys, onOpen}){
 
 // ---------- This week: projections for everyone, streamers, and your best lineup ----------
 function ThisWeek({M, players, cfg, D, onOpen}){
+  const [srt, setSrt] = useState('blend');
   const S0 = useSleeper(), [sub, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState('');
   const setS = v => { setSub(v); lsSet('dvb.weekSub', v); }, setP = v => { setPos(v); lsSet('dvb.strPos', v); };
   const sc = D.sched, season = sc && sc.season;
@@ -2161,9 +2162,20 @@ function ThisWeek({M, players, cfg, D, onOpen}){
       if(p.pos==='RB') x.car += wt*l.car; if(p.pos!=='QB') x.tg += wt*l.tg; x.ws[w] = wt; }));
     Object.values(tu).forEach(x=>{ const ws = Object.values(x.ws).reduce((s,v)=>s+v,0)||1; x.car /= ws; x.tg /= ws; });
     const sum = {}; raw.forEach(x=>{ if(x.why) return; const s = sum[x.t] = sum[x.t] || {car:0, tg:0}; if(x.p.pos==='RB') s.car += x.L.car; if(x.p.pos!=='QB') s.tg += x.L.tg; });
+    // outside projections (Sleeper, ESPN; both PPR) and the blend. Scored on 2026 weeks 4-13 (1,788 player-games with all
+    // three): average miss per game, board's own 5.43, Sleeper 5.27, ESPN 5.29; 25% board + 75% the two sources' average
+    // 5.24, the best of the combinations tried. The blend is worked out in PPR, then carried into your scoring by the
+    // ratio of the board's own stat line scored both ways (so TE premium, first downs etc. still count).
+    const PJ = D.projw, sl = PJ && PJ.sleeper ? PJ.sleeper[W.wk]||PJ.sleeper[String(W.wk)] : null, es = PJ && PJ.espn ? PJ.espn[W.wk]||PJ.espn[String(W.wk)] : null;
+    const sid = {}; Object.entries(idx).forEach(([k2, v])=>{ sid[v] = k2; });
+    const PPR = {...cfg, ppr:1, tep:0, fd:0, fdRec:0, fdRush:0, fdPass:0, sack:0, pyd:25, ptd:4, int:-2, fl:-2};
     return raw.map(x=>{ if(!x.why && x.p.pos!=='QB' && tu[x.t] && sum[x.t]){ const sc = x.p.pos==='RB' && sum[x.t].car>0 ? Math.sqrt(tu[x.t].car/sum[x.t].car) : 1, st = sum[x.t].tg>0 ? Math.sqrt(tu[x.t].tg/sum[x.t].tg) : 1;
         ['car','ry','rtd','fdU'].forEach(k=>x.L[k] *= sc); ['tg','rec','recy','rectd','fdR'].forEach(k=>x.L[k] *= st); x.L.fl *= (sc+st)/2; }
-      return {...x, proj:x.why ? 0 : wkPts(x.L, x.p.pos, cfg)*x.f}; }); }, [W, MW, players, JSON.stringify(cfg), D.week]);
+      const own = wkPts(x.L, x.p.pos, cfg)*x.f, ownP = wkPts(x.L, x.p.pos, PPR)*x.f;
+      const s1 = sl && sid[x.p.k] && sl[sid[x.p.k]] ? sl[sid[x.p.k]][0] : null, s2 = es ? es[normName(x.p.n).replace(/[0-9]/g,'')+'|'+x.p.pos] : null;
+      const ext = [s1, s2].filter(v=>v!=null && isFinite(v)), mkt = ext.length ? ext.reduce((a,b)=>a+b,0)/ext.length : null;
+      const conv = ownP > 1 ? own/ownP : 1, blend = mkt!=null ? (0.25*ownP + 0.75*mkt)*conv : own;
+      return {...x, own:x.why ? 0 : own, sleeper:s1!=null ? s1*conv : null, espn:s2!=null ? s2*conv : null, proj:x.why ? 0 : blend, blended:mkt!=null}; }); }, [W, MW, players, JSON.stringify(cfg), D.week, D.projw, idx]);
   const uid = S0.conn && S0.conn.uid, L = S0.L;
   const rostered = useMemo(()=>{ if(!L || !L.rosters) return null; const s = new Set(); L.rosters.forEach(r=>(r.players||[]).forEach(id=>{ const k = idx[id]; if(k) s.add(k); })); return s; }, [L, idx]);
   const mine = useMemo(()=>{ if(!L || !L.rosters || !uid) return null; const r = L.rosters.find(x=>x.owner_id===uid || (x.co_owners||[]).includes(uid)); return r ? new Set((r.players||[]).map(id=>idx[id]).filter(Boolean)) : null; }, [L, uid, idx]);
@@ -2179,7 +2191,7 @@ function ThisWeek({M, players, cfg, D, onOpen}){
   const statTxt = x => { const L = x.L, f = x.f; return x.p.pos==='QB' ? `${fmt(L.py*f,0)} pass yds, ${fmt(L.ptd*f,1)} TD${L.ry>8 ? ', '+fmt(L.ry*f,0)+' rush' : ''}` : x.p.pos==='RB' ? `${fmt(L.car*f,1)} car, ${fmt((L.ry+L.recy)*f,0)} yds, ${fmt(L.rec*f,1)} rec` : `${fmt(L.tg*f,1)} tgt, ${fmt(L.rec*f,1)} rec, ${fmt(L.recy*f,0)} yds`; };
   const row = (x, i, extra) => html`<button key=${x.p.k} class="row" onClick=${()=>open(x)}><span class="rk">${i+1}</span>
       <span style=${{minWidth:0}}><div class="nm">${x.p.n}${extra||null}${x.why ? html` <span class="tag inj">${x.why}</span>` : x.n && x.n.status==='questionable' ? html` <span class="tag inj">Q</span>` : null}</div>
-        <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}${ownOf(x.p)!=null ? html`<span title="Share of ESPN leagues rostering him">${fmt(ownOf(x.p),0)}% rostered</span>` : null}</div>${x.n && x.n.note ? html`<div class="note" style=${{marginTop:2}}>${x.n.note}</div>` : null}</span>
+        <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}${ownOf(x.p)!=null ? html`<span title="Share of ESPN leagues rostering him">${fmt(ownOf(x.p),0)}% rostered</span>` : null}</div>${!x.why && (x.sleeper!=null || x.espn!=null) ? html`<div class="meta" style=${{marginTop:2}}><span>Board ${fmt(x.own,1)}</span>${x.sleeper!=null ? html`<span>Sleeper ${fmt(x.sleeper,1)}</span>` : null}${x.espn!=null ? html`<span>ESPN ${fmt(x.espn,1)}</span>` : null}</div>` : null}${x.n && x.n.note ? html`<div class="note" style=${{marginTop:2}}>${x.n.note}</div>` : null}</span>
       <span class="mono" style=${{textAlign:'right'}}>${x.why ? '–' : fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`;
   const head = html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['stream','Streamers'],['lineup','My lineup']]}/></div>`;
   const note = html`<p class="note" style=${{padding:'0 4px'}}>Projection: each player's expected stat line from his recent usage (attempts, carries, targets; recent games count more, last season counts as 2 games) times his efficiency pulled toward his position's average, scored in your format and adjusted for his team's expected points from the betting lines. Tested on 2018-25 and on this season (not used to build it): it beat each player's season average (average miss 5.5 vs 5.8 points a game). Team usage is shared: when the players expected to play add up to more carries or targets than the team has been giving them, they're scaled back. News from the daily update (who's out, who's back, role changes) is applied, with the reason shown under the player. One game is still mostly luck: treat close calls as coin flips.</p>`;
@@ -2200,10 +2212,13 @@ function ThisWeek({M, players, cfg, D, onOpen}){
         ${!rostered ? html`<p class="note" style=${{marginTop:8}}>${OWN ? 'Likely available: rostered in 50% or fewer ESPN leagues.' : `Likely available: leaves out roughly the top ${deep[pos]} ${pos}s by points this season.`} Connect your Sleeper league on the Trade tab to see exactly who's free in yours.</p>` : null}</div>
       <div class="panel" style=${{padding:0}}>${rows.length ? rows.map((x,i)=>{ const tr = trend ? trend[slOf[x.p.k]]||0 : 0; return row(x, i, html`${mine && mine.has(x.p.k) ? html` <span class="tag">yours</span>` : null}${tr>=500 ? html` <span class="tag new">+${tr>=1000 ? Math.round(tr/1000)+'k' : tr} adds</span>` : null}`); }) : html`<div class="empty" style=${{padding:16}}>No one fits at ${pos} this week.</div>`}</div>
       <p class="note" style=${{padding:'0 4px'}}>Left off: players listed as out, anyone who didn't play in his team's last game, and backup QBs. Adds: Sleeper adds in the last 2 days.</p>${note}`; }
-  const rows = P.filter(x=>(pos==='ALL' || x.p.pos===pos) && (!nq || normName(x.p.n).includes(nq)) && (nq || !x.why)).sort((a,b)=>b.proj-a.proj).slice(0, 150);
+  const sk = {blend:x=>x.proj, own:x=>x.own, sleeper:x=>x.sleeper??-1, espn:x=>x.espn??-1}[srt] || (x=>x.proj);
+  const rows = P.filter(x=>(pos==='ALL' || x.p.pos===pos) && (!nq || normName(x.p.n).includes(nq)) && (nq || !x.why)).sort((a,b)=>sk(b)-sk(a)).slice(0, 150);
   return html`${head}<div class="panel"><h2>Projections · week ${W.wk}</h2><p class="sub">Every player's projected points this week in your scoring, with the stat line behind it.</p>
       <div class="toolbar" style=${{marginTop:8}}><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setP} opts=${[['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
-        <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div></div>
+        <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
+      ${P.some(x=>x.blended) ? html`<div class="controls" style=${{marginTop:8}}><${Seg} label="Sort by" value=${srt} onChange=${setSrt} opts=${[['blend','Blend'],['own','Board'],['sleeper','Sleeper'],['espn','ESPN']]}/></div>
+        <p class="note" style=${{marginTop:6}}>The big number is the blend: 25% the board's own projection, 75% the average of Sleeper and ESPN. On this season's weeks 4-13 the blend missed by 5.24 points a game, Sleeper 5.27, ESPN 5.29, the board alone 5.43: the outside projections know things a stats model can't (practice reports, game plans), and the board adds a little on top.</p>` : null}</div>
     <div class="panel" style=${{padding:0}}>${rows.map((x,i)=>row(x,i, mine && mine.has(x.p.k) ? html` <span class="tag">yours</span>` : null))}</div>${note}`;
 }
 
@@ -2765,7 +2780,8 @@ function App(){
           ['meta','adj','defaults','classes','injuries','outlook',...POS].forEach(k=>{ o[k] = d[k]||null; o['_'+k] = true; });
           if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects;
           fetch('fc.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.v && alive) setD(o2=>({...o2, fc:f})); }).catch(()=>{});
-          fetch('own.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.rows && alive) setD(o2=>({...o2, own:f})); }).catch(()=>{});   // ESPN rostered %, refreshed daily   // public trade values (FantasyCalc), refreshed daily
+          fetch('own.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.rows && alive) setD(o2=>({...o2, own:f})); }).catch(()=>{});   // ESPN rostered %, refreshed daily
+          fetch('proj_week.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.sleeper && alive) setD(o2=>({...o2, projw:f})); }).catch(()=>{});   // Sleeper + ESPN weekly projections   // public trade values (FantasyCalc), refreshed daily
           setD(o);
           fetch('comps.json').then(x=>x.ok?x.json():null).then(c=>{ if(c && c.v===2 && alive) setD(o2=>({...o2, comps:c})); }).catch(()=>{});
         }catch(e){ setStatus(s=>({...s, err:'Sign in to claude.ai to see the board.'})); }
@@ -2774,6 +2790,7 @@ function App(){
       ['meta','adj','defaults','classes','injuries','outlook',...POS].forEach(k=>{
         unsubs.push(db.doc('board/'+k).onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; setD(o=>({...o, [k]:d, ['_'+k]:true})); }, ()=>{}));
       });
+      unsubs.push(db.doc('board/projw').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.sleeper) setD(o=>({...o, projw:d})); }, ()=>{}));   // Sleeper + ESPN weekly projections
       unsubs.push(db.doc('board/own').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, own:d})); }, ()=>{}));   // ESPN rostered %
       unsubs.push(db.doc('board/fc').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.v) setD(o=>({...o, fc:d})); }, ()=>{}));   // public trade values (FantasyCalc)
       unsubs.push(db.doc('board/prospects').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, prospects:d})); }, ()=>{}));   // next year's college prospects
