@@ -33,8 +33,9 @@ for w in range(1, min(week + 1, 18) + 1):
         m[str(x['player_id'])] = [round(st.get('pts_ppr', 0), 2), round(st.get('pts_half_ppr', 0), 2), round(st.get('pts_std', 0), 2)]
     out['sleeper'][str(w)] = m; print('sleeper week', w, len(m))
 # ESPN: one call returns every week's projection for each player
-flt = {"players": {"filterSlotIds": {"value": [0, 2, 4, 6]}, "limit": 1500, "sortPercOwned": {"sortPriority": 1, "sortAsc": False},
-                   "filterStatsForSourceIds": {"value": [1]}, "filterStatsForSplitTypeIds": {"value": [1]}, "filterStatsForExternalIds": {"value": [season]}}}
+wks = list(range(1, min(week + 1, 18) + 1))   # ESPN stat ids: "11<season><week>" = projected, single week
+flt = {"players": {"filterSlotIds": {"value": [0, 2, 4, 6]}, "limit": 1200, "sortPercOwned": {"sortPriority": 1, "sortAsc": False},
+                   "filterStatsForTopScoringPeriodIds": {"value": len(wks), "additionalValue": [f"11{season}{w}" for w in wks]}}}
 d = get(f'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}/segments/0/leaguedefaults/3?view=kona_player_info', {'X-Fantasy-Filter': json.dumps(flt)})
 POS = {1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE'}
 for x in (d or {}).get('players', []):
@@ -44,6 +45,7 @@ for x in (d or {}).get('players', []):
     for s in p.get('stats') or []:
         if s.get('statSourceId') == 1 and s.get('statSplitTypeId') == 1 and s.get('seasonId') == season and s.get('appliedTotal') is not None:
             out['espn'].setdefault(str(s['scoringPeriodId']), {})[key] = round(s['appliedTotal'], 2)
+if d and d.get('players'): print('espn sample stats', json.dumps((d['players'][0].get('player') or {}).get('stats', [])[:2])[:400])
 print('espn weeks', sorted(out['espn'], key=int), 'players in latest', len(out['espn'].get(str(week), {})))
 if not out['sleeper'] and not out['espn']: raise SystemExit('no projections')
 json.dump(out, open('proj.json', 'w'), separators=(',', ':'))
