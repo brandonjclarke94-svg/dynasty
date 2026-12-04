@@ -22,5 +22,5 @@ jobs:
           git config user.email "brandonjclarke94-svg@users.noreply.github.com"
           git add fc.json
           git add own.json || true
-          git add proj.json || true
+          git add proj.json proj_week.json || true
           git diff --cached --quiet || (git commit -m "FantasyCalc values + rostered % $(date -u +%F)" && git pull --rebase -q && git push)

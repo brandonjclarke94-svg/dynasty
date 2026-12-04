@@ -49,3 +49,7 @@ if d and d.get('players'): print('espn sample stats', json.dumps((d['players'][0
 print('espn weeks', sorted(out['espn'], key=int), 'players in latest', len(out['espn'].get(str(week), {})))
 if not out['sleeper'] and not out['espn']: raise SystemExit('no projections')
 json.dump(out, open('proj.json', 'w'), separators=(',', ':'))
+# the board only needs this week and next: a small copy for the artifact's database
+ws = [str(w) for w in (week, week + 1)]
+json.dump({'at': out['at'], 'season': season, 'week': week, 'sleeper': {w: out['sleeper'][w] for w in ws if w in out['sleeper']}, 'espn': {w: out['espn'][w] for w in ws if w in out['espn']}},
+          open('proj_week.json', 'w'), separators=(',', ':'))
