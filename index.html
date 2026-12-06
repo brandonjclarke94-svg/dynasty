@@ -497,7 +497,7 @@ details.more{margin:2px 0 10px}details.more>summary{display:block;text-align:lef
 .accbars{display:grid;gap:8px;margin:10px 0 4px}.accrow{display:grid;grid-template-columns:38px 1fr;gap:8px;align-items:center}.accb{display:grid;gap:3px}.accb .bar{height:18px;border-radius:4px;display:flex;align-items:center;padding:0 6px;font-size:11px;white-space:nowrap;min-width:max-content}.accb .bar.me{background:var(--accent);color:var(--accent-ink)}.accb .bar.ex{background:var(--line);color:var(--ink)}
 details.how>summary{cursor:pointer;list-style:none}details.how>summary::after{content:' +';color:var(--muted)}details.how[open]>summary::after{content:' −'}
 .ushare{position:relative;height:10px;margin-top:5px;max-width:220px}.ushare .ub{position:absolute;left:0;height:4px;border-radius:2px}.ushare .ub.before{top:0;background:var(--line)}.ushare .ub.after{top:5px;background:var(--accent)}
-.hleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:4px 0 2px}.hleg i{display:inline-block;width:16px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}.hleg .lb{border-color:var(--accent)}.hleg .le{border-color:var(--gold);border-top-style:dashed}.hleg .lf{border-color:var(--good);border-top-style:dotted}
+.hleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:4px 0 2px}.hleg i{display:inline-block;width:16px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}.hleg .lb{border-color:var(--accent);border-top-width:3px;opacity:.6}.hleg .agree{color:var(--good)}.hleg .le{border-color:var(--gold);border-top-style:dashed}.hleg .lf{border-color:var(--good);border-top-style:dotted}
 </style>
 
 <div id="root"></div>
@@ -1476,13 +1476,13 @@ function ValueHistory({r, H, M, MK}){
     <div class="hread"><b>${cur.lab==='Now'?'Today':cur.lab.replace("End '", 'End of 20').replace(/^W(\d+)/,'After week $1')}</b>
       <span class="num">${fmtV(cur.x.v)}</span><span>${r.pos}${cur.x.prank} · #${cur.x.rank} overall</span>
       <span class=${'chg '+(chg>=0.5?'up':chg<=-0.5?'dn':'')}>${chg>=0?'+':''}${fmt(chg,0)} since ${base.lab==='W1'?'week 1':base.lab.replace("End '", "end of '")}</span></div>
-    ${hasE || hasF ? html`<div class="hleg"><span><i class="lb"></i>Board ${cur.x ? r.pos+cur.x.prank : '–'}</span>${hasE ? html`<span><i class="le"></i>Experts ${cur.er ? r.pos+cur.er : '–'}</span>` : null}${hasF ? html`<span><i class="lf"></i>Market ${cur.fr ? r.pos+cur.fr : '–'}</span>` : null}</div>` : null}
+    ${hasE || hasF ? html`<div class="hleg"><span><i class="lb"></i>Board ${cur.x ? r.pos+cur.x.prank : '–'}</span>${hasE ? html`<span><i class="le"></i>Experts ${cur.er ? r.pos+cur.er : '–'}</span>` : null}${hasF ? html`<span><i class="lf"></i>Market ${cur.fr ? r.pos+cur.fr : '–'}</span>` : null}${cur.x && cur.er && cur.x.prank===cur.er && (!hasF || cur.fr===cur.er) ? html`<span class="agree">all agree: lines overlap</span>` : null}</div>` : null}
     <svg viewBox=${`0 0 ${W} ${Hh+18}`} role="img" aria-label=${'Value history for '+r.n}>
       ${ticks.map(v=>html`<g key=${'t'+v}><line x1=${L} x2=${W-Rr} y1=${sy(v)} y2=${sy(v)} stroke="var(--line)" stroke-dasharray=${v?'2 3':''}/><text x=${L-4} y=${sy(v)+3} text-anchor="end">${v}</text></g>`)}
       ${sepI>0 ? html`<line x1=${(sx(sepI)+sx(sepI-1))/2} x2=${(sx(sepI)+sx(sepI-1))/2} y1="4" y2=${Hh} stroke="var(--line2)" stroke-dasharray="3 3"/>` : null}
-      ${dE ? html`<path d=${dE} fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="5 3" stroke-linejoin="round"/>` : null}
-      ${dF ? html`<path d=${dF} fill="none" stroke="var(--good)" stroke-width="1.6" stroke-dasharray="1.5 3" stroke-linecap="round" stroke-linejoin="round"/>` : null}
-      <path d=${d} fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+      <path d=${d} fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-opacity=".55" stroke-linejoin="round"/>
+      ${dE ? html`<path d=${dE} fill="none" stroke="var(--gold)" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round"/>` : null}
+      ${dF ? html`<path d=${dF} fill="none" stroke="var(--good)" stroke-width="2.2" stroke-dasharray="1.5 4" stroke-linecap="round" stroke-linejoin="round"/>` : null}
       ${P.map((p,i)=> p.x ? html`<g key=${i} onClick=${()=>setSel(i)} style=${{cursor:'pointer'}}>
         <circle cx=${sx(i)} cy=${sy(p.x.v)} r="11" fill="transparent"/>
         <circle cx=${sx(i)} cy=${sy(p.x.v)} r=${i===i0?4.5:2.5} fill=${i===i0?'var(--gold)':'var(--accent)'} stroke=${i===i0?'var(--bg)':'none'} stroke-width="1.5"/></g>` : null)}
