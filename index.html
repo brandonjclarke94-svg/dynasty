@@ -2132,10 +2132,11 @@ function Compare({M, players, cfg, keys, setKeys, onOpen}){
 // Touches = carries + targets (QBs: pass attempts + carries). Last 3 team games vs his earlier games this season, as a
 // share of his team's carries + targets in the same games (so a pass-happy week doesn't fool it). Games he missed are
 // left out of both sides.
-function usageTrends(players, season){
+function usageTrends(players, season, TT){   // TT: nflverse team totals {team: {week: [pass att, carries]}} when available
   const T = {}, lineOf = a => unpack(a);
   players.forEach(p=>{ const t = p.team==='LAR' ? 'LA' : p.team; Object.entries(p.wk||{}).forEach(([w, a])=>{ const l = lineOf(a); if(!l || !l.g) return; const x = ((T[t] = T[t]||{})[w] = T[t][w] || {opp:0, att:0});
     if(p.pos!=='QB') x.opp += l.car + l.tg; else x.att += l.att + l.car; }); });
+  if(TT) Object.entries(TT).forEach(([t, ws])=>{ T[t] = {}; Object.entries(ws).forEach(([w, [a, c]])=>{ T[t][w] = {opp:a + c, att:a + c}; }); });   // exact team plays (targets ≈ pass attempts)
   const out = [];
   players.forEach(p=>{ if(p.moved) return;   // changed teams: his earlier games were with another team's totals
     const t = p.team==='LAR' ? 'LA' : p.team, tw = Object.keys(T[t]||{}).map(Number).sort((a,b)=>a-b); if(tw.length<6) return;
@@ -2145,13 +2146,13 @@ function usageTrends(players, season){
     const relevant = Math.max(a.per, b.per) >= (p.pos==='QB' ? 15 : 5); if(!relevant) return;
     out.push({p, t, before:a, after:b, d:b.per - a.per, ds:b.sh - a.sh, weeks:recent}); });
   return out; }
-function UsageView({players, season, cfg, M, onOpen, head, mine}){
+function UsageView({players, season, cfg, M, onOpen, head, mine, sched}){
   const [pos, setPos] = useState('ALL'), [dir, setDir] = useState('up');
-  const U = useMemo(()=>usageTrends(players, season), [players, season]);
+  const U = useMemo(()=>usageTrends(players, season, sched && sched.team), [players, season, sched]);
   const byK = Object.fromEntries(M.rows.map(r=>[r.k, r]));
   const rows = U.filter(x=>(pos==='ALL' ? x.p.pos!=='QB' : x.p.pos===pos) && (dir==='up' ? x.ds>0 : x.ds<0)).sort((a,b)=>dir==='up' ? b.ds-a.ds : a.ds-b.ds).slice(0, 40);
   const wk = U.length ? U[0].weeks : [], pct = v => fmt(100*v, 0)+'%', mx = Math.max(0.01, ...rows.map(x=>Math.max(x.before.sh, x.after.sh)));
-  return html`${head}<div class="panel"><h2>Usage trends</h2><p class="sub">${pos==='QB' ? 'Pass attempts + carries' : 'Touches (carries + targets)'}: last 3 team games${wk.length ? ` (weeks ${wk.join(', ')})` : ''} vs earlier this season, as a share of the team's.</p>
+  return html`${head}<div class="panel"><h2>Usage trends</h2><p class="sub">${pos==='QB' ? 'Pass attempts + carries' : 'Touches (carries + targets)'}: each team's last 3 games vs earlier this season, as a share of the team's plays.</p>
       <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Direction" value=${dir} onChange=${setDir} opts=${[['up','More touches'],['down','Fewer touches']]}/>
         <${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['RB','RB'],['WR','WR'],['TE','TE'],['QB','QB']]}/></div></div>
     <div class="panel" style=${{padding:0}}>${rows.length ? rows.map((x,i)=>{ const r = byK[x.p.k]; return html`<button key=${x.p.k} class="row" onClick=${()=>r && onOpen(r)}><span class="rk">${i+1}</span>
@@ -2159,7 +2160,7 @@ function UsageView({players, season, cfg, M, onOpen, head, mine}){
           <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/><span>${fmt(x.before.per,1)} → <b>${fmt(x.after.per,1)}</b> a game</span></div>
           <div class="ushare"><div class="ub before" style=${{width:(x.before.sh/mx*100)+'%'}}></div><div class="ub after" style=${{width:(x.after.sh/mx*100)+'%'}}></div></div></span>
         <span class=${'mono '+(x.ds>0?'up':'dn')} style=${{textAlign:'right'}}>${x.ds>0?'+':''}${fmt(100*x.ds,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>${pct(x.before.sh)} → ${pct(x.after.sh)}</div></span></button>`; }) : html`<div class="empty" style=${{padding:16}}>No one here yet.</div>`}</div>
-    <p class="note" style=${{padding:'0 4px'}}>Big number: change in his share of the team's ${pos==='QB' ? 'passes + runs' : 'carries + targets'}, in points. Bars: grey = earlier, blue = last 3 games. Games he missed don't count. Players who changed teams this season are left out.</p>`; }
+    <p class="note" style=${{padding:'0 4px'}}>Big number: change in his share of the team's plays (passes + runs), in points. Bars: grey = earlier, blue = last 3 games. Games he missed don't count. Players traded during the season are left out. Recent changes in usage barely predicted the next game beyond the projections, or next season, so this is context: the projections already weight recent games most.</p>`; }
 
 function ThisWeek({M, players, cfg, D, onOpen}){
   const [srt, setSrt] = useState('blend');
@@ -2233,7 +2234,7 @@ function ThisWeek({M, players, cfg, D, onOpen}){
       <span class="mono" style=${{textAlign:'right'}}>${x.why ? '–' : fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`;
   const head = html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]}/></div>`;
   const note = html`<p class="note" style=${{padding:'0 4px'}}>Board projection: recent usage × efficiency, scored your way, adjusted for the team's Vegas total. Teammates share the work, and daily news (out, back, role) is applied. One game is mostly luck: close calls are coin flips.</p>`;
-  if(sub==='usage') return html`<${UsageView} players=${players} season=${season} cfg=${cfg} M=${M} onOpen=${onOpen} head=${head} mine=${mine}/>`;
+  if(sub==='usage') return html`<${UsageView} players=${players} season=${season} cfg=${cfg} M=${M} onOpen=${onOpen} head=${head} mine=${mine} sched=${sc}/>`;
   if(sub==='lineup'){
     if(!mine) return html`${head}<div class="panel empty"><b>Connect your Sleeper league</b><span>On the Trade tab: enter your username and pick a league. Your best lineup for week ${W.wk} shows up here.</span></div>`;
     const my = P.filter(x=>mine.has(x.p.k)), rows = my.map(x=>({...x, pos:x.p.pos})), lu = lineup(rows, cfg, r=>r.proj), st = rows.filter(r=>lu.used.has(r)).sort((a,b)=>POS.indexOf(a.pos)-POS.indexOf(b.pos) || b.proj-a.proj), bn = rows.filter(r=>!lu.used.has(r)).sort((a,b)=>b.proj-a.proj);
