@@ -496,6 +496,7 @@ table.cmp th,table.cmp td,table.cmp b{font-family:var(--f-body)!important}table.
 details.more{margin:2px 0 10px}details.more>summary{display:block;text-align:left;cursor:pointer;color:var(--muted);font-size:12px;list-style:none;padding:2px 0}details.more>summary::before{content:'+ '}details.more[open]>summary::before{content:'− '}
 .accbars{display:grid;gap:8px;margin:10px 0 4px}.accrow{display:grid;grid-template-columns:38px 1fr;gap:8px;align-items:center}.accb{display:grid;gap:3px}.accb .bar{height:18px;border-radius:4px;display:flex;align-items:center;padding:0 6px;font-size:11px;white-space:nowrap;min-width:max-content}.accb .bar.me{background:var(--accent);color:var(--accent-ink)}.accb .bar.ex{background:var(--line);color:var(--ink)}
 details.how>summary{cursor:pointer;list-style:none}details.how>summary::after{content:' +';color:var(--muted)}details.how[open]>summary::after{content:' −'}
+.ushare{position:relative;height:10px;margin-top:5px;max-width:220px}.ushare .ub{position:absolute;left:0;height:4px;border-radius:2px}.ushare .ub.before{top:0;background:var(--line)}.ushare .ub.after{top:5px;background:var(--accent)}
 </style>
 
 <div id="root"></div>
@@ -2126,6 +2127,40 @@ function Compare({M, players, cfg, keys, setKeys, onOpen}){
 }
 
 // ---------- This week: projections for everyone, streamers, and your best lineup ----------
+
+// ---------- Usage trends: who's getting more (or less) of the ball lately ----------
+// Touches = carries + targets (QBs: pass attempts + carries). Last 3 team games vs his earlier games this season, as a
+// share of his team's carries + targets in the same games (so a pass-happy week doesn't fool it). Games he missed are
+// left out of both sides.
+function usageTrends(players, season){
+  const T = {}, lineOf = a => unpack(a);
+  players.forEach(p=>{ const t = p.team==='LAR' ? 'LA' : p.team; Object.entries(p.wk||{}).forEach(([w, a])=>{ const l = lineOf(a); if(!l || !l.g) return; const x = ((T[t] = T[t]||{})[w] = T[t][w] || {opp:0, att:0});
+    if(p.pos!=='QB') x.opp += l.car + l.tg; else x.att += l.att + l.car; }); });
+  const out = [];
+  players.forEach(p=>{ if(p.moved) return;   // changed teams: his earlier games were with another team's totals
+    const t = p.team==='LAR' ? 'LA' : p.team, tw = Object.keys(T[t]||{}).map(Number).sort((a,b)=>a-b); if(tw.length<6) return;
+    const recent = tw.slice(-3), early = tw.slice(0, -3), mine = w => { const l = p.wk && p.wk[w] ? lineOf(p.wk[w]) : null; return l && l.g ? l : null; };
+    const side = ws => { let me = 0, team = 0, g = 0; ws.forEach(w=>{ const l = mine(w); if(!l) return; g++; me += p.pos==='QB' ? l.att + l.car : l.car + l.tg; team += p.pos==='QB' ? T[t][w].att : T[t][w].opp; }); return {g, per:g ? me/g : 0, sh:team ? me/team : 0}; };
+    const a = side(early), b = side(recent); if(a.g<3 || b.g<2) return;
+    const relevant = Math.max(a.per, b.per) >= (p.pos==='QB' ? 15 : 5); if(!relevant) return;
+    out.push({p, t, before:a, after:b, d:b.per - a.per, ds:b.sh - a.sh, weeks:recent}); });
+  return out; }
+function UsageView({players, season, cfg, M, onOpen, head, mine}){
+  const [pos, setPos] = useState('ALL'), [dir, setDir] = useState('up');
+  const U = useMemo(()=>usageTrends(players, season), [players, season]);
+  const byK = Object.fromEntries(M.rows.map(r=>[r.k, r]));
+  const rows = U.filter(x=>(pos==='ALL' ? x.p.pos!=='QB' : x.p.pos===pos) && (dir==='up' ? x.ds>0 : x.ds<0)).sort((a,b)=>dir==='up' ? b.ds-a.ds : a.ds-b.ds).slice(0, 40);
+  const wk = U.length ? U[0].weeks : [], pct = v => fmt(100*v, 0)+'%', mx = Math.max(0.01, ...rows.map(x=>Math.max(x.before.sh, x.after.sh)));
+  return html`${head}<div class="panel"><h2>Usage trends</h2><p class="sub">${pos==='QB' ? 'Pass attempts + carries' : 'Touches (carries + targets)'}: last 3 team games${wk.length ? ` (weeks ${wk.join(', ')})` : ''} vs earlier this season, as a share of the team's.</p>
+      <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Direction" value=${dir} onChange=${setDir} opts=${[['up','More touches'],['down','Fewer touches']]}/>
+        <${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['RB','RB'],['WR','WR'],['TE','TE'],['QB','QB']]}/></div></div>
+    <div class="panel" style=${{padding:0}}>${rows.length ? rows.map((x,i)=>{ const r = byK[x.p.k]; return html`<button key=${x.p.k} class="row" onClick=${()=>r && onOpen(r)}><span class="rk">${i+1}</span>
+        <span style=${{minWidth:0}}><div class="nm">${x.p.n}${mine && mine.has(x.p.k) ? html` <span class="tag">yours</span>` : null}</div>
+          <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/><span>${fmt(x.before.per,1)} → <b>${fmt(x.after.per,1)}</b> a game</span></div>
+          <div class="ushare"><div class="ub before" style=${{width:(x.before.sh/mx*100)+'%'}}></div><div class="ub after" style=${{width:(x.after.sh/mx*100)+'%'}}></div></div></span>
+        <span class=${'mono '+(x.ds>0?'up':'dn')} style=${{textAlign:'right'}}>${x.ds>0?'+':''}${fmt(100*x.ds,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>${pct(x.before.sh)} → ${pct(x.after.sh)}</div></span></button>`; }) : html`<div class="empty" style=${{padding:16}}>No one here yet.</div>`}</div>
+    <p class="note" style=${{padding:'0 4px'}}>Big number: change in his share of the team's ${pos==='QB' ? 'passes + runs' : 'carries + targets'}, in points. Bars: grey = earlier, blue = last 3 games. Games he missed don't count. Players who changed teams this season are left out.</p>`; }
+
 function ThisWeek({M, players, cfg, D, onOpen}){
   const [srt, setSrt] = useState('blend');
   const S0 = useSleeper(), [sub, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState('');
@@ -2196,8 +2231,9 @@ function ThisWeek({M, players, cfg, D, onOpen}){
       <span style=${{minWidth:0}}><div class="nm">${x.p.n}${extra||null}${x.why ? html` <span class="tag inj">${x.why}</span>` : x.n && x.n.status==='questionable' ? html` <span class="tag inj">Q</span>` : null}</div>
         <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}${ownOf(x.p)!=null ? html`<span title="Share of ESPN leagues rostering him">${fmt(ownOf(x.p),0)}% rostered</span>` : null}</div>${!x.why && (x.sleeper!=null || x.espn!=null) ? html`<div class="meta" style=${{marginTop:2}}><span>Board ${fmt(x.own,1)}</span>${x.sleeper!=null ? html`<span>Sleeper ${fmt(x.sleeper,1)}</span>` : null}${x.espn!=null ? html`<span>ESPN ${fmt(x.espn,1)}</span>` : null}</div>` : null}${x.n && x.n.note ? html`<div class="note" style=${{marginTop:2}}>${x.n.note}</div>` : null}</span>
       <span class="mono" style=${{textAlign:'right'}}>${x.why ? '–' : fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`;
-  const head = html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['stream','Streamers'],['lineup','My lineup']]}/></div>`;
+  const head = html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]}/></div>`;
   const note = html`<p class="note" style=${{padding:'0 4px'}}>Board projection: recent usage × efficiency, scored your way, adjusted for the team's Vegas total. Teammates share the work, and daily news (out, back, role) is applied. One game is mostly luck: close calls are coin flips.</p>`;
+  if(sub==='usage') return html`<${UsageView} players=${players} season=${season} cfg=${cfg} M=${M} onOpen=${onOpen} head=${head} mine=${mine}/>`;
   if(sub==='lineup'){
     if(!mine) return html`${head}<div class="panel empty"><b>Connect your Sleeper league</b><span>On the Trade tab: enter your username and pick a league. Your best lineup for week ${W.wk} shows up here.</span></div>`;
     const my = P.filter(x=>mine.has(x.p.k)), rows = my.map(x=>({...x, pos:x.p.pos})), lu = lineup(rows, cfg, r=>r.proj), st = rows.filter(r=>lu.used.has(r)).sort((a,b)=>POS.indexOf(a.pos)-POS.indexOf(b.pos) || b.proj-a.proj), bn = rows.filter(r=>!lu.used.has(r)).sort((a,b)=>b.proj-a.proj);
