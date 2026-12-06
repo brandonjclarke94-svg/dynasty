@@ -497,6 +497,7 @@ details.more{margin:2px 0 10px}details.more>summary{display:block;text-align:lef
 .accbars{display:grid;gap:8px;margin:10px 0 4px}.accrow{display:grid;grid-template-columns:38px 1fr;gap:8px;align-items:center}.accb{display:grid;gap:3px}.accb .bar{height:18px;border-radius:4px;display:flex;align-items:center;padding:0 6px;font-size:11px;white-space:nowrap;min-width:max-content}.accb .bar.me{background:var(--accent);color:var(--accent-ink)}.accb .bar.ex{background:var(--line);color:var(--ink)}
 details.how>summary{cursor:pointer;list-style:none}details.how>summary::after{content:' +';color:var(--muted)}details.how[open]>summary::after{content:' −'}
 .ushare{position:relative;height:10px;margin-top:5px;max-width:220px}.ushare .ub{position:absolute;left:0;height:4px;border-radius:2px}.ushare .ub.before{top:0;background:var(--line)}.ushare .ub.after{top:5px;background:var(--accent)}
+.hleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:4px 0 2px}.hleg i{display:inline-block;width:16px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}.hleg .lb{border-color:var(--accent)}.hleg .le{border-color:var(--gold);border-top-style:dashed}.hleg .lf{border-color:var(--good);border-top-style:dotted}
 </style>
 
 <div id="root"></div>
@@ -1447,17 +1448,26 @@ function valueHistory(players, cfg, adj, S, nowT){
     });
     pts.push({lab:'W'+w, t, ps});
   }
-  return pts.map(x=>{ const m = rankAll(x.ps, {...cfg, __env:null}, x.t, adj), by = {}; m.rows.forEach(r=>by[r.k] = {v:r.v, rank:r.rank, prank:r.prank}); return {lab:x.lab, t:x.t, sep:x.sep, by}; });
+  return pts.map(x=>{ const m = rankAll(x.ps, {...cfg, __env:null}, x.t, adj), by = {}, lad = {}; m.rows.forEach(r=>{ by[r.k] = {v:r.v, rank:r.rank, prank:r.prank}; (lad[r.pos] = lad[r.pos]||[]).push(r.v); }); return {lab:x.lab, t:x.t, sep:x.sep, by, lad}; });
 }
-function ValueHistory({r, H}){
+function ValueHistory({r, H, M, MK}){
   const [sel, setSel] = useState(null);
   if(!H) return html`<div class="chart wide"><div class="eyebrow">Value history</div><p class="note">Rebuilding past boards…</p></div>`;
-  const P = [...H.map(h=>({lab:h.lab, sep:h.sep, x:h.by[r.k]})), {lab:'Now', x:{v:r.v, rank:r.rank, prank:r.prank}}];
+  const nowLad = {}; if(M) M.rows.forEach(x=>{ (nowLad[x.pos] = nowLad[x.pos]||[]).push(x.v); });
+  const sfF = M && (M.cfg.sf || M.cfg.qb>=2);
+  // expert and market position rank on (or just before) each date, worth what that rank is worth on the board then
+  const rankAt = (src, t) => { if(!MK || !MK[src] || !MK[src].rows[r.k]) return null; const ds = MK[src].dates, a = MK[src].rows[r.k], n = ds.length;
+    let j = -1; ds.forEach((d,i)=>{ const dt = Date.parse(d); if(dt <= t + 4*864e5 && dt >= t - 45*864e5) j = i; }); if(j<0) return null; const v = a[j + (sfF ? 0 : n)]; return v || null; };
+  const asV = (lad, pr) => lad && pr ? (lad[pr-1] ?? 0) : null;
+  const P = [...H.map(h=>({lab:h.lab, sep:h.sep, x:h.by[r.k], t:h.t, lad:h.lad})), {lab:'Now', x:{v:r.v, rank:r.rank, prank:r.prank}, t:Date.now(), lad:nowLad}]
+    .map(p=>{ const er = rankAt('ecr', p.t), fr = rankAt('fc', p.t), L2 = p.lad && p.lad[r.pos]; return {...p, er, fr, ev:asV(L2, er), fv:asV(L2, fr)}; });
   const hasAny = P.filter(p=>p.x).length;
   if(hasAny < 2) return html`<div class="chart wide"><div class="eyebrow">Value history</div><p class="note">Not enough history yet: he wasn't on the board before this season.</p></div>`;
-  const W = 320, Hh = 130, L = 26, Rr = 8, n = P.length, mx = Math.max(1, ...P.map(p=>p.x ? p.x.v : 0))*1.12;
+  const W = 320, Hh = 130, L = 26, Rr = 8, n = P.length, mx = Math.max(1, ...P.map(p=>Math.max(p.x ? p.x.v : 0, p.ev||0, p.fv||0)))*1.12;
   const sx = i => L + i*(W-L-Rr)/(n-1), sy = v => Hh - (Hh-10)*v/mx;
   let d = '', pen = false; P.forEach((p,i)=>{ if(!p.x){ pen = false; return; } d += (pen?'L':'M')+sx(i).toFixed(1)+' '+sy(p.x.v).toFixed(1)+' '; pen = true; });
+  const line = key => { let o = '', on = false; P.forEach((p,i)=>{ if(p[key]==null){ on = false; return; } o += (on?'L':'M')+sx(i).toFixed(1)+' '+sy(p[key]).toFixed(1)+' '; on = true; }); return o; };
+  const dE = line('ev'), dF = line('fv'), hasE = P.some(p=>p.ev!=null), hasF = P.some(p=>p.fv!=null);
   const i0 = sel!=null && P[sel] && P[sel].x ? sel : n-1, cur = P[i0];
   const first = P.find(p=>p.x), ws = P.find(p=>p.lab==='W1' && p.x), base = ws || first, chg = r.v - base.x.v;
   const ticks = [0, mx/2/1.12, mx/1.12].map(v=>Math.round(v));
@@ -1466,26 +1476,29 @@ function ValueHistory({r, H}){
     <div class="hread"><b>${cur.lab==='Now'?'Today':cur.lab.replace("End '", 'End of 20').replace(/^W(\d+)/,'After week $1')}</b>
       <span class="num">${fmtV(cur.x.v)}</span><span>${r.pos}${cur.x.prank} · #${cur.x.rank} overall</span>
       <span class=${'chg '+(chg>=0.5?'up':chg<=-0.5?'dn':'')}>${chg>=0?'+':''}${fmt(chg,0)} since ${base.lab==='W1'?'week 1':base.lab.replace("End '", "end of '")}</span></div>
+    ${hasE || hasF ? html`<div class="hleg"><span><i class="lb"></i>Board ${cur.x ? r.pos+cur.x.prank : '–'}</span>${hasE ? html`<span><i class="le"></i>Experts ${cur.er ? r.pos+cur.er : '–'}</span>` : null}${hasF ? html`<span><i class="lf"></i>Market ${cur.fr ? r.pos+cur.fr : '–'}</span>` : null}</div>` : null}
     <svg viewBox=${`0 0 ${W} ${Hh+18}`} role="img" aria-label=${'Value history for '+r.n}>
       ${ticks.map(v=>html`<g key=${'t'+v}><line x1=${L} x2=${W-Rr} y1=${sy(v)} y2=${sy(v)} stroke="var(--line)" stroke-dasharray=${v?'2 3':''}/><text x=${L-4} y=${sy(v)+3} text-anchor="end">${v}</text></g>`)}
       ${sepI>0 ? html`<line x1=${(sx(sepI)+sx(sepI-1))/2} x2=${(sx(sepI)+sx(sepI-1))/2} y1="4" y2=${Hh} stroke="var(--line2)" stroke-dasharray="3 3"/>` : null}
+      ${dE ? html`<path d=${dE} fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="5 3" stroke-linejoin="round"/>` : null}
+      ${dF ? html`<path d=${dF} fill="none" stroke="var(--good)" stroke-width="1.6" stroke-dasharray="1.5 3" stroke-linecap="round" stroke-linejoin="round"/>` : null}
       <path d=${d} fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
       ${P.map((p,i)=> p.x ? html`<g key=${i} onClick=${()=>setSel(i)} style=${{cursor:'pointer'}}>
         <circle cx=${sx(i)} cy=${sy(p.x.v)} r="11" fill="transparent"/>
         <circle cx=${sx(i)} cy=${sy(p.x.v)} r=${i===i0?4.5:2.5} fill=${i===i0?'var(--gold)':'var(--accent)'} stroke=${i===i0?'var(--bg)':'none'} stroke-width="1.5"/></g>` : null)}
       ${P.map((p,i)=> (p.lab.startsWith('End') || p.lab==='Now' || p.lab==='W1' || (n<=16 || (+p.lab.slice(1))%3===0)) ? html`<text key=${'l'+i} x=${sx(i)} y=${Hh+13} text-anchor="middle" fill=${i===i0?'var(--ink)':null}>${p.lab.replace('End ','')}</text>` : null)}
     </svg>
-    <p class="note" style=${{margin:'4px 0 0'}}>Tap a point: the board rebuilt with the games played by then.</p></div>`;
+    <p class="note" style=${{margin:'4px 0 0'}}>Tap a point: the board rebuilt with the games played by then.${hasE || hasF ? ' Experts and market: their rank on that date, at what that rank was worth on the board.' : ''}${hasF ? ' Market data starts Nov 20, 2026.' : ''}</p></div>`;
 }
 
-function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H, onCompare}){
+function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H, MK, onCompare}){
   const [adj, setAdj] = useState(r.adj||0);
   useEffect(()=>{ const f = e=>{ if(e.key==='Escape') onClose(); }; window.addEventListener('keydown', f); return ()=>window.removeEventListener('keydown', f); }, []);
   const c = PV[r.pos], st = r.st, S = M.season;
   if(st.redraft) return html`<div class="scrim" onClick=${e=>{ if(e.target===e.currentTarget) onClose(); }}>
    <div class="sheet" role="dialog" aria-modal="true" aria-label=${r.n}>
     <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} onCompare=${onCompare} sub=${'rest of season'}/>
-    <div class="sec"><span class="eyebrow">Production</span><div class="charts"><${ValueHistory} r=${r} H=${H}/><${PpgChart} r=${r} M=${M}/></div></div>
+    <div class="sec"><span class="eyebrow">Production</span><div class="charts"><${ValueHistory} r=${r} H=${H} M=${M} MK=${MK}/><${PpgChart} r=${r} M=${M}/></div></div>
     <div class="sec"><span class="eyebrow">Situation</span><${RoleVolume} r=${r} M=${M}/><${Situation} r=${r} M=${M} canEdit=${canEdit} onSave=${onOut}/></div>
     <div class="sec"><span class="eyebrow">How the value is built</span>
     <div class="step"><span class="n">1</span><div style=${{minWidth:0}}><div class="t">This season and last, your scoring</div>
@@ -1509,7 +1522,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
     <${Verdict} r=${r} M=${M}/>
     <p class="note">${fmtSummary(M.cfg)} · ${r.dp ? 'drafted pick '+r.dp : 'draft slot unknown'}${r.pubPos ? ` · FantasyCalc price ${fmtV(r.pubV)}` : ''}</p>
     ${r.pubFlag ? html`<p class=${'mktnote '+r.pubFlag}>The board and the public market disagree a lot here: board ${r.pos}${r.prank} (${fmtV(r.v)}), market ${r.pos}${r.pubPos} (${fmtV(r.pubV)}). ${r.pubFlag==='above' ? 'Either the market is missing something the stats show, or it knows something they don\'t (role, injury, age): worth a news check before you buy.' : 'The market likes him more than his production does: a sell candidate, unless there\'s news behind it.'}</p>` : null}
-    <div class="sec"><span class="eyebrow">Profile</span><div class="charts"><${ValueHistory} r=${r} H=${H}/><${PpgChart} r=${r} M=${M}/><${CareerChart} r=${r}/></div></div>
+    <div class="sec"><span class="eyebrow">Profile</span><div class="charts"><${ValueHistory} r=${r} H=${H} M=${M} MK=${MK}/><${PpgChart} r=${r} M=${M}/><${CareerChart} r=${r}/></div></div>
     <div class="sec"><span class="eyebrow">Situation</span><${RoleVolume} r=${r} M=${M}/><${Situation} r=${r} M=${M} canEdit=${canEdit} onSave=${onOut}/>
     ${r.ath!=null && r.pos!=='WR' ? html`<p class="sub">Athleticism: ${r.ath>=0?'+':''}${fmt(r.ath,1)} SD vs ${r.pos}s at the combine.</p>` : null}
     ${r.comp ? html`<p class="sub">Depth chart: ${r.comp[3] ? `he's already ${r.pos==='WR'?'one of the top two receivers':'the lead '+(r.pos==='RB'?'back':r.pos)} on ${r.team}, so nobody is ahead of him` : r.comp[1] ? `the ${r.pos==='WR'?'WR2':r.pos+'1'} he has to beat on ${r.team} is ${r.comp[1]} (${fmt(r.comp[2],1)} PPG)` : `no established ${r.pos} ahead of him on ${r.team}`}, ${r.comp[0]>=0.5?'a crowded room':r.comp[0]<=-0.5?'an open path':'a typical room'} (${r.comp[0]>=0?'+':''}${fmt(r.comp[0],1)} SD).</p>` : null}
@@ -2822,6 +2835,7 @@ function App(){
           if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects;
           fetch('fc.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.v && alive) setD(o2=>({...o2, fc:f})); }).catch(()=>{});
           fetch('own.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.rows && alive) setD(o2=>({...o2, own:f})); }).catch(()=>{});   // ESPN rostered %, refreshed daily
+          fetch('hist_mkt.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.ecr && alive) setD(o2=>({...o2, mkth:f})); }).catch(()=>{});   // expert + market rank history (value chart)
           fetch('proj_week.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.sleeper && alive) setD(o2=>({...o2, projw:f})); }).catch(()=>{});   // Sleeper + ESPN weekly projections   // public trade values (FantasyCalc), refreshed daily
           setD(o);
           fetch('comps.json').then(x=>x.ok?x.json():null).then(c=>{ if(c && c.v===2 && alive) setD(o2=>({...o2, comps:c})); }).catch(()=>{});
@@ -2831,6 +2845,7 @@ function App(){
       ['meta','adj','defaults','classes','injuries','outlook',...POS].forEach(k=>{
         unsubs.push(db.doc('board/'+k).onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; setD(o=>({...o, [k]:d, ['_'+k]:true})); }, ()=>{}));
       });
+      unsubs.push(db.doc('board/mkth').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.ecr) setD(o=>({...o, mkth:d})); }, ()=>{}));   // expert + market rank history
       unsubs.push(db.doc('board/projw').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.sleeper) setD(o=>({...o, projw:d})); }, ()=>{}));   // Sleeper + ESPN weekly projections
       unsubs.push(db.doc('board/own').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, own:d})); }, ()=>{}));   // ESPN rostered %
       unsubs.push(db.doc('board/fc').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.v) setD(o=>({...o, fc:d})); }, ()=>{}));   // public trade values (FantasyCalc)
@@ -2947,7 +2962,7 @@ function App(){
     </main>
     <nav class="tabs" aria-label="Sections"><div class="wrap">${[TABS[0], TABS[1], TABS[3], TABS[4], ['more','More', ico(html`<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`)]].map(([v,l,ic])=>{ const cur = v==='more' ? (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream'||view==='market'||view==='short') : view===v;
       return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (['method','chart','compare','format','market','short'].includes(view) ? view : 'stream') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
-    ${openRow ? html`<${Sheet} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}`;
+    ${openRow ? html`<${Sheet} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} MK=${D.mkth||null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}`;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
 window.__dvb = {rankAll};

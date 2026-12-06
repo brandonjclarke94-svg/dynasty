@@ -4,7 +4,7 @@ on:
     - cron: '17 11 * * *'   # daily
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/fantasycalc.yml', 'tools/fetch_fc.py', 'tools/fetch_own.py', 'tools/fetch_proj.py']
+    paths: ['.github/workflows/fantasycalc.yml', 'tools/fetch_fc.py', 'tools/fetch_own.py', 'tools/fetch_proj.py', 'tools/make_mkthist.py']
 permissions:
   contents: write
 jobs:
@@ -12,15 +12,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: python3 tools/fetch_fc.py
       - run: python3 tools/fetch_own.py
         continue-on-error: true
       - run: python3 tools/fetch_proj.py
         continue-on-error: true
+      - name: expert + market rank history (player value chart)
+        continue-on-error: true
+        run: |
+          pip install -q pyarrow pandas
+          curl -sSL -o /tmp/db_fpecr.parquet https://github.com/dynastyprocess/data/raw/master/files/db_fpecr.parquet
+          python3 tools/make_mkthist.py /tmp/db_fpecr.parquet data.json hist_mkt.json
       - run: |
           git config user.name "brandonjclarke94-svg"
           git config user.email "brandonjclarke94-svg@users.noreply.github.com"
           git add fc.json
           git add own.json || true
           git add proj.json proj_week.json || true
+          git add hist_mkt.json || true
           git diff --cached --quiet || (git commit -m "FantasyCalc values + rostered % $(date -u +%F)" && git pull --rebase -q && git push)
