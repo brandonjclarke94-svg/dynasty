@@ -490,7 +490,7 @@ button.row{cursor:pointer}
 .linkbtn{background:none;border:0;padding:0;color:var(--ink);font:inherit;font-weight:700;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 table.cmp{width:100%;border-collapse:collapse;font-size:13px;font-family:var(--f-body,inherit)}table.cmp td{font-variant-numeric:tabular-nums}table.cmp th,table.cmp td{padding:6px 5px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
 table.cmp th,table.cmp td,table.cmp b{font-family:var(--f-body)!important}table.cmp th{font-size:11px;color:var(--muted);font-weight:600}table.cmp td.up{color:var(--good);font-weight:700}table.cmp .note{font-size:11px;margin:0;font-weight:400;color:var(--muted)}
-.tag.sig.buy{background:var(--good-bg);color:var(--good)}.tag.sig.sell{background:var(--bad-bg);color:var(--bad,#d9534f)}
+.tag.sig.buy{background:var(--good-bg);color:var(--good)}.tag.sig.sell{background:var(--bad-bg);color:var(--bad,#d9534f)}.tag.sig.hi{background:transparent;box-shadow:inset 0 0 0 1px var(--faint);color:var(--muted)}.tag.sig.weak{background:transparent;box-shadow:inset 0 0 0 1px currentColor;opacity:.8}
 .verdict .vline{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.verdict .vline b{font-size:18px}.verdict .vline.buy b{color:var(--good)}.verdict .vline.sell b{color:var(--bad,#d9534f)}.verdict .vline span{color:var(--muted);font-size:13px}
 .vchain{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px}.vchip{display:inline-flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;padding:3px 8px;background:var(--bg2)}.vchip span{font-size:10px;color:var(--muted)}.vchip b{font-size:14px;font-variant-numeric:tabular-nums}.vchain .arr{color:var(--muted)}.vchain .unit{font-size:11px;color:var(--muted);margin-left:2px}
 details.more{margin:2px 0 10px}details.more>summary{display:block;text-align:left;cursor:pointer;color:var(--muted);font-size:12px;list-style:none;padding:2px 0}details.more>summary::before{content:'+ '}details.more[open]>summary::before{content:'− '}
@@ -1430,13 +1430,18 @@ function CareerChart({r}){
 const DAYMS = 864e5;
 function wk1Thu(Y){ const d = new Date(Date.UTC(Y, 8, 1)).getUTCDay(); return Date.UTC(Y, 8, 1 + ((8 - d) % 7) + 3, 12); }   // Thursday after Labor Day
 function weekEnd(Y, w){ return wk1Thu(Y) + (5 + 7*(w-1))*DAYMS; }   // the Tuesday after week w's games
-function valueHistory(players, cfg, adj, S, nowT){
-  const strip = p => ({...p, inj:null, rep:null, ovr:null, moved:null, out:null, rk:false, s30:undefined});
+function valueHistory(players, cfg, adj, S, nowT, MK){
+  // Expert ranks as they stood on each date (from the market history), never today's: today's would leak what happened since.
+  const E = MK && MK.ecr && MK.ecr.dates ? MK.ecr : null, En = E ? E.dates.length : 0;
+  const ecrAt = (p, t) => { if(!E) return null; let j = -1; E.dates.forEach((d,i)=>{ if(Date.parse(d) <= t + 5*DAYMS) j = i; }); const row = E.rows[p.k];
+    if(j<0 || !row || !row[j] || !row[j+En]) return null; return [row[j], row[j+En]]; };
+  const strip = p => ({...p, inj:null, rep:null, ovr:null, moved:null, out:null, rk:false, s30:undefined, ecr:null});
   const stripY = p => ({...strip(p), comp:null});
   const pts = [];
   if(cfg.league!=='redraft') [S-3, S-2, S-1].forEach(Y=>{
     const ps = players.filter(p=>!p.dy || p.dy<=Y).map(p=>{ const s = {}; Object.keys(p.s||{}).forEach(y=>{ if(+y<=Y) s[y] = p.s[y]; }); return {...stripY(p), s}; });
-    pts.push({lab:"End '"+String(Y).slice(2), t:weekEnd(Y, 18), ps, sep:Y===S-1});
+    const t = weekEnd(Y, 18); ps.forEach(p=>{ p.ecr = ecrAt(p, t); });
+    pts.push({lab:"End '"+String(Y).slice(2), t, ps, sep:Y===S-1});
   });
   for(let w=1; w<40; w++){
     const t = weekEnd(S, w); if(t > nowT - 2*DAYMS) break;   // the latest week is today's board
@@ -1444,11 +1449,11 @@ function valueHistory(players, cfg, adj, S, nowT){
       let a = null, last = 0;
       Object.entries(p.wk||{}).forEach(([x, l])=>{ x = +x; if(x>last) last = x; if(x<=w) a = a ? a.map((v,i)=>v+(+l[i]||0)) : l.map(v=>+v||0); });
       const q = strip(p); if(p.inj && last < w) q.inj = p.inj;
-      return {...q, s:{...p.s, [S]: a || 0}};
+      return {...q, s:{...p.s, [S]: a || 0}, ecr:ecrAt(p, t)};
     });
     pts.push({lab:'W'+w, t, ps});
   }
-  return pts.map(x=>{ const m = rankAll(x.ps, {...cfg, __env:null}, x.t, adj), by = {}, lad = {}; m.rows.forEach(r=>{ by[r.k] = {v:r.v, rank:r.rank, prank:r.prank}; (lad[r.pos] = lad[r.pos]||[]).push(r.v); }); return {lab:x.lab, t:x.t, sep:x.sep, by, lad}; });
+  return pts.map(x=>{ const m = rankAll(x.ps, {...cfg, __env:null}, x.t, adj), by = {}, lad = {}; m.rows.forEach(r=>{ by[r.k] = {v:r.v, rank:r.rank, prank:r.prank, bp:r.st && r.st.ecrB ? r.st.ecrB.bRank : null}; (lad[r.pos] = lad[r.pos]||[]).push(r.v); }); return {lab:x.lab, t:x.t, sep:x.sep, by, lad}; });
 }
 function ValueHistory({r, H, M, MK}){
   const [sel, setSel] = useState(null);
@@ -2282,24 +2287,44 @@ function ThisWeek({M, players, cfg, D, onOpen}){
 // players inside the top 30 QB / 50 RB / 60 WR / 24 TE on either list, judged on the next two seasons' points above
 // replacement. "Beat the market" = finished better than the experts' position rank (buy) or worse (sell).
 //   Sell: board lower by 1.15-1.6x and 3+ spots: 65% (434); by 1.6x+ and 3+ spots: 71% (329)
-//   Buy:  board higher by 1.3x+ and 6+ spots: 66% (482)
+//   Buy:  board higher by 1.3x+ and 6+ spots: 66% (482) [superseded below: tie bug; really 46%]
 //   No signal: board higher by less (under 1.3x or under 6 spots): 36-42% (480), the experts' price was usually right;
 //              board lower by under 3 spots: 59% (113), too small to act on
 // Same picture at every position. FantasyCalc (real trades) has no history to test, so it's shown beside, not scored.
+// Dec 6 2026 correction. The first backtest broke ties in the board's favour: over two seasons about 4 in 10 of these players
+// never beat replacement, and that tied group was ordered by the board itself, which made the board look right. Ranked
+// fairly (ties share the middle rank), same 2020-23 boards, next two seasons:
+//   Buy (board 1.3x+ and 6+ spots higher): right 46% (482) -> no edge. Under 28: 40% (258); top-12 on either list: 36% (103);
+//     QB/TE 28+: 47% (47). The one group that held up, every year 2021-23: RB/WR 28 and older, 78% (74). Only that group gets a Buy.
+//   Sell (board 1.15x+ and 3+ spots lower): unchanged, 67% (763). Under 23: 76% (86), 80% at 1.6x+ (112). 23-25: 59% (187),
+//     69% at 1.6x+ (129). 25.5-28: 71% (138). 28+: 54% (111). Tight ends: 57% (115). Under 60% shows as a weak call.
 const SIG_LIM = {QB:30, RB:50, WR:60, TE:24};
+function sigCall(pos, b, x, age){ if(!b || !x || !SIG_LIM[pos] || Math.min(b, x) > SIG_LIM[pos]) return null;
+  if(x > b && x/b >= 1.3 && x-b >= 6){
+    if(Math.min(b, x) <= 12) return {kind:'fair', skip:'top'};
+    if(age==null || age < 28) return {kind:'fair', skip:'young'};
+    if(pos!=='RB' && pos!=='WR') return {kind:'fair', skip:'qbte'};
+    return {kind:'buy', hit:.784, n:74, weak:false}; }
+  if(b > x && b/x >= 1.15 && b-x >= 3){ const big = b/x >= 1.6;
+    const [hit, n] = pos==='TE' ? [.565, 115] : age==null ? (big ? [.705, 329] : [.647, 434]) : age < 23 ? (big ? [.804, 112] : [.756, 86])
+      : age < 25.5 ? (big ? [.690, 129] : [.594, 187]) : age < 28 ? [.710, 138] : [.541, 111];
+    return {kind:'sell', hit, n, weak: hit < .6}; }
+  return {kind:'fair'}; }
+const ageBand = a => a==null ? 'players' : a < 23 ? 'players under 23' : a < 25.5 ? 'players 23–25' : a < 28 ? 'players 25–28' : 'players 28+';
 function signalOf(r){ const e = r && r.st && r.st.ecrB; if(!e || !e.bRank || !e.eRank || !SIG_LIM[r.pos]) return null;
-  const b = e.bRank, x = e.eRank, fc = r.pubPos || null; if(Math.min(b, x) > SIG_LIM[r.pos]) return null;
-  let kind = 'fair', hit = null, n = null, why;
-  if(b > x && b/x >= 1.15 && b-x >= 3){ kind = 'sell'; [hit, n] = b/x >= 1.6 ? [.705, 329] : [.647, 434];
-    why = `Board ${r.pos}${b}, experts ${r.pos}${x}: when the board was this much lower, the player finished below the experts' spot ${Math.round(100*hit)}% of the time.`; }
-  else if(x > b && x/b >= 1.3 && x-b >= 6){ kind = 'buy'; hit = .662; n = 482;
-    why = `Board ${r.pos}${b}, experts ${r.pos}${x}: when the board was this much higher, the player beat the experts' spot ${Math.round(100*hit)}% of the time.`; }
+  const b = e.bRank, x = e.eRank, fc = r.pubPos || null, c = sigCall(r.pos, b, x, r.ageNow); if(!c) return null;
+  const grp = r.pos==='TE' && c.kind==='sell' ? 'tight ends' : c.kind==='buy' ? 'veteran RBs and WRs' : ageBand(r.ageNow); let why;
+  if(c.kind==='sell') why = `Board ${r.pos}${b}, experts ${r.pos}${x}: for ${grp}, gaps like this finished below the experts' spot ${Math.round(100*c.hit)}% of the time${c.weak ? ' — a weak call' : ''}.`;
+  else if(c.kind==='buy') why = `Board ${r.pos}${b}, experts ${r.pos}${x}: for ${grp}, gaps like this beat the experts' spot ${Math.round(100*c.hit)}% of the time${c.weak ? ' — a weak call' : ''}.`;
+  else if(c.skip==='top') why = `The board is higher (${r.pos}${b} vs ${r.pos}${x}), but at the top the experts were usually right (board right 36%): no call.`;
+  else if(c.skip==='young') why = `The board is higher (${r.pos}${b} vs ${r.pos}${x}), but for players under 28 gaps like this went the experts' way 6 times in 10: no call.`;
+  else if(c.skip==='qbte') why = `The board is higher (${r.pos}${b} vs ${r.pos}${x}), but for veteran ${r.pos}s the experts were right about half the time: no call.`;
   else if(x > b && x/b >= 1.15) why = `The board is a little above the experts (${r.pos}${b} vs ${r.pos}${x}), but gaps this small went the experts' way about 6 times in 10: no edge.`;
   else if(b > x && b/x >= 1.15) why = `The board is a little below the experts (${r.pos}${b} vs ${r.pos}${x}): too close to act on.`;
   else why = `Board ${r.pos}${b} and experts ${r.pos}${x} agree closely.`;
   const fcSide = fc && fc!==b && fc!==x ? (Math.abs(Math.log(fc/b)) < Math.abs(Math.log(fc/x)) ? 'board' : 'experts') : null;
-  return {kind, hit, n, b, e:x, fc, fcSide, why}; }
-function SigTag({s}){ if(!s || s.kind==='fair') return null; return html`<span class=${'tag sig '+s.kind} title=${s.why}>${s.kind==='buy'?'Buy':'Sell'} ${Math.round(100*s.hit)}%</span>`; }
+  return {kind:c.kind, hit:c.hit||null, n:c.n||null, weak:!!c.weak, b, e:x, fc, fcSide, why}; }
+function SigTag({s}){ if(!s || s.kind==='fair') return null; return html`<span class=${'tag sig '+s.kind+(s.weak?' weak':'')} title=${s.why}>${s.kind==='buy'?'Buy':'Sell'} ${Math.round(100*s.hit)}%</span>`; }
 
 // one line at the top of the player card, plus the value chain at a glance
 function Verdict({r, M}){ const s = signalOf(r), st = r.st||{}, w = r.w||{};
@@ -2307,7 +2332,7 @@ function Verdict({r, M}){ const s = signalOf(r), st = r.st||{}, w = r.w||{};
   const val = [['Formula', st.ecrB ? st.ecrB.before : null], ['+ experts', st.ecrB ? st.ecrB.after : null], ['Final', r.v]].filter(x=>x[1]!=null && isFinite(x[1]));
   const chip = (l, v, f) => html`<span class="vchip"><span>${l}</span><b>${f(v)}</b></span>`;
   return html`<div class="sec verdict">
-    ${s ? html`<div class=${'vline '+s.kind}><b>${s.kind==='buy' ? 'Buy' : s.kind==='sell' ? 'Sell' : 'Fair'}</b><span>Board ${r.pos}${s.b} · Experts ${r.pos}${s.e}${s.fc ? ' · FantasyCalc '+r.pos+s.fc : ''}</span></div>
+    ${s ? html`<div class=${'vline '+s.kind}><b>${s.kind==='buy' ? 'Buy' : s.kind==='sell' ? 'Sell' : 'Fair'}${s.weak ? ' (weak)' : ''}${s.hit ? ' · right '+Math.round(100*s.hit)+'%' : ''}</b><span>Board ${r.pos}${s.b} · Experts ${r.pos}${s.e}${s.fc ? ' · FantasyCalc '+r.pos+s.fc : ''}</span></div>
       <p class="note" style=${{margin:'4px 0 0'}}>${s.why}${s.fcSide ? ` FantasyCalc's trade market sides with the ${s.fcSide==='board' ? 'board' : 'experts'}.` : ''}</p>` : null}
     ${ppg.length ? html`<div class="vchain" aria-label="Points per game, step by step">${ppg.map(([l,v],i)=>html`${i ? html`<span class="arr">→</span>` : null}${chip(l, v, x=>fmt(x,1))}`)}<span class="unit">PPG</span></div>` : null}
     ${val.length>1 ? html`<div class="vchain" aria-label="Value, step by step">${val.map(([l,v],i)=>html`${i ? html`<span class="arr">→</span>` : null}${chip(l, v, fmtV)}`)}<span class="unit">value</span></div>` : null}
@@ -2329,7 +2354,7 @@ function Market({M, players, D, onOpen, H, needH, cfg}){
     .sort((a,b)=>b.s.hit-a.s.hit || Math.abs(Math.log(b.s.e/b.s.b))-Math.abs(Math.log(a.s.e/a.s.b)));
   const sc = owner ? [['all','Everyone'],['mine', dir==='sell' ? 'My roster' : 'Mine'],['others', dir==='buy' ? 'Other rosters' : 'Others']] : null;
   return html`${top}<div class="panel"><h2>Buy / Sell</h2>
-      <p class="sub">${dir==='sell' ? 'The board is well below the experts. These usually finished below the experts\' rank: sell.' : 'The board is well above the experts, by a gap that has paid off before: buy.'}</p>
+      <p class="sub">${dir==='sell' ? 'The board is well below the experts. These usually finished below the experts\' rank: sell.' : 'The board is well above the experts on a veteran RB or WR, the one kind of gap that has paid off: buy.'}</p>
       <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Signal" value=${dir} onChange=${setD_} opts=${[['sell','Sell'],['buy','Buy']]}/>
         ${sc ? html`<${Seg} label="Whose players" value=${scope} onChange=${setScope} opts=${sc}/>` : null}
         <${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
@@ -2339,13 +2364,14 @@ function Market({M, players, D, onOpen, H, needH, cfg}){
           <div class="meta"><${PosTag} p=${x.r.pos} n=${x.r.prank}/><${TeamTag} t=${x.r.team}/><span>${fmt(x.r.ageNow,1)}</span><span>board ${x.r.pos}${x.s.b} · experts ${x.r.pos}${x.s.e}${x.s.fc ? ' · FC '+x.r.pos+x.s.fc : ''}</span>${x.s.fcSide ? html`<span>FC sides with ${x.s.fcSide}</span>` : null}</div></span>
         <span class="mono" style=${{textAlign:'right'}}>${fmtV(x.r.v)}</span></button>`) : html`<div class="empty" style=${{padding:16}}>No ${dir} signals${scope!=='all' ? ' here' : ''} right now.</div>`}</div>
     <details class="panel note"><summary><b>How reliable is this?</b></summary>
-      <p class="sub" style=${{marginTop:8}}>Past boards (2020–23) checked against the next two seasons.</p>
-      <div class="tscroll"><table class="cmp"><thead><tr><th>Board vs experts</th><th>Beat the market</th><th>Cases</th></tr></thead><tbody>
-        <tr><td>Lower by 1.6×+ (3+ spots)</td><td>71% (sell)</td><td>329</td></tr><tr><td>Lower by 1.15–1.6× (3+ spots)</td><td>65% (sell)</td><td>434</td></tr>
-        <tr><td>Lower by under 3 spots</td><td>59% (no signal)</td><td>113</td></tr>
-        <tr><td>Higher by 1.3×+ (6+ spots)</td><td>66% (buy)</td><td>482</td></tr><tr><td>Higher by less</td><td>36–42% (no signal)</td><td>480</td></tr>
+      <p class="sub" style=${{marginTop:8}}>Past boards (2020–23) checked against the next two seasons. The % on each tag is how often calls like it were right.</p>
+      <div class="tscroll"><table class="cmp"><thead><tr><th>Age</th><th>Board higher (buy)</th><th>Board lower (sell)</th></tr></thead><tbody>
+        <tr><td>Under 23</td><td>18% · no call</td><td>76–80%</td></tr>
+        <tr><td>23–25</td><td>37% · no call</td><td>59–69%</td></tr>
+        <tr><td>25–28</td><td>47% · no call</td><td>71%</td></tr>
+        <tr><td>28+</td><td>RB/WR 78% · QB/TE 47%</td><td>54% (weak)</td></tr>
       </tbody></table></div>
-      <p class="note">Small gaps where the board likes a player a bit more went the experts' way, so they get no signal. FantasyCalc is shown for reference.</p></details>`;
+      <p class="note">When the board is higher than the experts, the experts have usually been right, except on veteran RBs and WRs. When the board is lower, the board has usually been right, especially on young players. Buy = board 1.3×+ and 6+ spots higher, outside the top 12. Sell = board 1.15×+ and 3+ spots lower (the bigger % is for 1.6×+). Tight-end sells: 57%. Calls under 60% show as an outlined, weak tag. FantasyCalc is shown for reference.</p></details>`;
 }
 
 
@@ -2355,36 +2381,49 @@ function Market({M, players, D, onOpen, H, needH, cfg}){
 // Outcome: his points above replacement since then, ranked at his position (missed games count as zero).
 function TrackRecord({M, players, H, needH, MK, cfg, onOpen}){
   useEffect(()=>{ needH && needH(); }, []);
-  const cps = (H||[]).filter(h=>h.lab==="End '"+String(M.season-1).slice(2) || ['W4','W8'].includes(h.lab));
-  const [ci, setCi] = useState(0), [show, setShow] = useState('all');
+  // checkpoints: the end of each of the last three seasons (experts' ranks that January), this preseason (experts' ranks
+  // before week 1) and weeks 4 and 8. Past-season calls are judged on every game since, so they show multi-year calls.
+  const cps = []; (H||[]).forEach(h=>{ if(h.lab.startsWith("End '")){ const Y = 2000 + +h.lab.slice(5); cps.push({h, id:'e'+Y, lab:'End of '+Y+' season', tE:h.t, Y});
+      if(Y===M.season-1) cps.push({h, id:'pre', lab:'Preseason '+M.season, tE:Date.UTC(M.season, 8, 5), Y}); }
+    else if(['W4','W8'].includes(h.lab)) cps.push({h, id:h.lab, lab:'After week '+h.lab.slice(1), tE:h.t, w:+h.lab.slice(1)}); });
+  const [cid, setCid] = useState('pre'), [show, setShow] = useState('all');
   if(!H) return html`<div class="panel empty"><b>Rebuilding past boards…</b><span>This takes a few seconds.</span></div>`;
   if(!MK || !MK.ecr) return html`<div class="panel empty"><b>Expert history not loaded yet</b><span>It arrives with the next data refresh.</span></div>`;
-  const cp = cps[Math.min(ci, cps.length-1)]; if(!cp) return html`<div class="panel empty"><b>No checkpoints yet</b></div>`;
-  const pre = cp.lab.startsWith('End'), fromW = pre ? 0 : +cp.lab.slice(1), sfF = M.cfg.sf || M.cfg.qb>=2;
-  const tE = pre ? Date.UTC(M.season, 8, 5) : cp.t;   // preseason: the experts' last ranks before week 1
-  const ds = MK.ecr.dates, n = ds.length; let j = -1; ds.forEach((d,i)=>{ if(Date.parse(d) <= tE + 4*864e5) j = i; });
+  const cp = cps.find(c=>c.id===cid) || cps[0]; if(!cp) return html`<div class="panel empty"><b>No checkpoints yet</b></div>`;
+  const sfF = M.cfg.sf || M.cfg.qb>=2, YRS = 365.25*DAYMS;
+  const ds = MK.ecr.dates, n = ds.length; let j = -1; ds.forEach((d,i)=>{ if(Date.parse(d) <= cp.tE + 5*DAYMS) j = i; });
   const byK = Object.fromEntries(M.rows.map(r=>[r.k, r]));
-  // what each player has done since the checkpoint
-  const tot = {}; players.forEach(p=>{ if(!SIG_LIM[p.pos]) return; let a = null; Object.entries(p.wk||{}).forEach(([w, l])=>{ if(+w > fromW) a = a ? a.map((v,i)=>v+(+l[i]||0)) : l.map(v=>+v||0); });
-    const s2 = a ? seasonPts(a, p.pos, cfg) : null; tot[p.k] = {pos:p.pos, v:s2 ? s2.pts - (M.R[p.pos]||0)*s2.g : -999, g:s2 ? +a[0] : 0}; });
-  const act = {}; POS.forEach(q=>{ Object.entries(tot).filter(([,x])=>x.pos===q).sort((a,b)=>b[1].v-a[1].v).forEach(([k],i)=>{ act[k] = i+1; }); });
-  const bp = {}; POS.forEach(q=>{ Object.entries(cp.by).filter(([k])=>byK[k] ? byK[k].pos===q : false).sort((a,b)=>b[1].v-a[1].v).forEach(([k],i)=>{ bp[k] = i+1; }); });
+  // what each player has done since the checkpoint: whole seasons after it (this season so far), or this season's weeks after it
+  const add = (a, l) => a ? a.map((v,i)=>v+(+l[i]||0)) : l.map(v=>+v||0);
+  // only players on the board at the checkpoint: later rookies would otherwise push everyone's finish down
+  const tot = {}; players.forEach(p=>{ if(!SIG_LIM[p.pos] || !cp.h.by[p.k]) return; let pts = 0, g = 0;
+    const acc = a => { if(!a) return; const s2 = seasonPts(a, p.pos, cfg); if(!s2) return; pts += Math.max(0, s2.pts - (M.R[p.pos]||0)*s2.g); g += +a[0]||0; };
+    if(cp.w!=null){ let a = null; Object.entries(p.wk||{}).forEach(([w, l])=>{ if(+w > cp.w) a = add(a, l); }); acc(a); }
+    else Object.entries(p.s||{}).forEach(([y, l])=>{ if(+y > cp.Y && Array.isArray(l)) acc(l); });
+    tot[p.k] = {pos:p.pos, v:pts, g}; });
+  // ranked at his position as in the backtest: each season's points above replacement (never below zero), ties share the middle rank
+  const act = {}; POS.forEach(q=>{ const L = Object.entries(tot).filter(([,x])=>x.pos===q).sort((a,b)=>b[1].v-a[1].v); let i = 0;
+    while(i<L.length){ let j = i; while(j+1<L.length && L[j+1][1].v===L[i][1].v) j++; for(let k=i;k<=j;k++) act[L[k][0]] = Math.round((i+j)/2+1); i = j+1; } });
+  // the board's own rank at the checkpoint, before the expert blend (as today's signals use), among players the experts ranked
+  const bp = {}; POS.forEach(q=>{ Object.entries(cp.h.by).filter(([k,x])=>byK[k] && byK[k].pos===q && x.bp).sort((a,b)=>a[1].bp-b[1].bp).forEach(([k],i)=>{ bp[k] = i+1; }); });
+  // the experts' order among the same players (as the backtest and today's signals count it)
+  const eRaw = k => j>=0 && MK.ecr.rows[k] ? MK.ecr.rows[k][j + (sfF ? 0 : n)] || 0 : 0, ep = {};
+  POS.forEach(q=>{ Object.keys(bp).filter(k=>byK[k].pos===q && eRaw(k)).sort((a,b)=>eRaw(a)-eRaw(b)).forEach((k,i)=>{ ep[k] = i+1; }); });
   const calls = [];
-  Object.keys(bp).forEach(k=>{ const r = byK[k], er = j>=0 && MK.ecr.rows[k] ? MK.ecr.rows[k][j + (sfF ? 0 : n)] : 0; if(!r || !er) return; const b = bp[k];
-    if(Math.min(b, er) > SIG_LIM[r.pos]) return; let kind = null;
-    if(b > er && b/er >= 1.15 && b-er >= 3) kind = 'sell'; else if(er > b && er/b >= 1.3 && er-b >= 6) kind = 'buy'; if(!kind) return;
-    const a = act[k], right = kind==='buy' ? a < er : a > er; calls.push({r, kind, b, e:er, a, right, g:tot[k] ? tot[k].g : 0}); });
+  Object.keys(bp).forEach(k=>{ const r = byK[k], er = ep[k]; if(!r || !er) return; const b = bp[k];
+    const age = r.ageNow!=null ? r.ageNow - (Date.now() - cp.tE)/YRS : null, c = sigCall(r.pos, b, er, age); if(!c || (c.kind==='fair' && !c.skip)) return;
+    const kind = c.kind==='fair' ? 'hi' : c.kind, a = act[k], right = kind==='sell' ? a > er : a < er; calls.push({r, kind, weak:c.weak, b, e:er, a, right, g:tot[k] ? tot[k].g : 0}); });
   calls.sort((x,y)=>Math.min(x.b,x.e)-Math.min(y.b,y.e));
-  const cnt = kd => { const c = calls.filter(x=>x.kind===kd); return {n:c.length, ok:c.filter(x=>x.right).length}; }, B = cnt('buy'), S2 = cnt('sell');
+  const cnt = (kd, f) => { const c = calls.filter(x=>x.kind===kd && (!f || f(x))); return {n:c.length, ok:c.filter(x=>x.right).length}; }, B = cnt('buy'), S2 = cnt('sell'), Sw = cnt('sell', x=>!x.weak), Hi = cnt('hi');
   const list = calls.filter(x=>show==='all' || (show==='right' ? x.right : !x.right));
-  const bar = (o, lab) => html`<div class="accrow" style=${{gridTemplateColumns:'70px 1fr'}}><span class="note" style=${{margin:0}}>${lab}</span><div class="accb"><div class="bar me" style=${{width:(o.n ? 100*o.ok/o.n : 0)+'%'}}><span>${o.ok} of ${o.n} right (${o.n ? Math.round(100*o.ok/o.n) : 0}%)</span></div></div></div>`;
-  return html`<div class="panel"><h2>Track record</h2><p class="sub">The board's buy and sell calls from ${pre ? 'before the season' : 'after week '+fromW}, against the experts on that date, and how each player has done since.</p>
-      <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Checkpoint" value=${String(ci)} onChange=${v=>setCi(+v)} opts=${cps.map((c,i)=>[String(i), c.lab.startsWith('End') ? 'Preseason' : 'After week '+c.lab.slice(1)])}/>
+  const bar = (o, lab) => html`<div class="accrow" style=${{gridTemplateColumns:'86px 1fr'}}><span class="note" style=${{margin:0}}>${lab}</span><div class="accb"><div class="bar me" style=${{width:(o.n ? 100*o.ok/o.n : 0)+'%'}}><span>${o.ok} of ${o.n} right (${o.n ? Math.round(100*o.ok/o.n) : 0}%)</span></div></div></div>`;
+  return html`<div class="panel"><h2>Track record</h2><p class="sub">The board's buy and sell calls ${cp.w!=null ? 'after week '+cp.w : cp.id==='pre' ? 'before the season' : 'at the end of '+cp.Y}, against the experts on that date, and how each player has done since.</p>
+      <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><select class="search" aria-label="Checkpoint" value=${cp.id} onChange=${e=>setCid(e.target.value)} style=${{maxWidth:220}}>${cps.map(c=>html`<option key=${c.id} value=${c.id}>${c.lab}</option>`)}</select>
         <${Seg} label="Show" value=${show} onChange=${setShow} opts=${[['all','All calls'],['right','Right'],['wrong','Wrong']]}/></div>
-      <div class="accbars">${bar(B, 'Buy calls')}${bar(S2, 'Sell calls')}</div>
-      <p class="note">Right = finished ${'better (buy) or worse (sell)'} than the experts' rank, on points above replacement since then. ${M.season} so far; a part-season is a small sample.</p></div>
+      <div class="accbars">${bar(B, 'Buy calls')}${bar(S2, 'Sell calls')}${Sw.n!==S2.n ? bar(Sw, 'Strong sells') : null}${bar(Hi, 'Board higher, no call')}</div>
+      <p class="note">Right = finished better (buy) or worse (sell) than the experts' rank, on points above replacement ${cp.w!=null || cp.Y===M.season-1 ? 'this season' : 'in every season since'}. Calls use today's rules (buys only on RBs and WRs 28+). "Board higher, no call" = the board was well above the experts on anyone else; it shows why those get no Buy. Past boards use only what was known then, including the experts' ranks on that date.${cp.w!=null || cp.Y===M.season-1 ? ' A part-season is a small sample.' : ''}</p></div>
     <div class="panel" style=${{padding:0}}>${list.length ? list.map(x=>html`<button key=${x.r.k} class="row" onClick=${()=>onOpen(x.r)}><span class="rk" style=${{color:x.right?'var(--good)':'var(--bad)'}}>${x.right ? '✓' : '✗'}</span>
-        <span style=${{minWidth:0}}><div class="nm">${x.r.n} <span class=${'tag sig '+x.kind}>${x.kind==='buy'?'Buy':'Sell'}</span></div>
+        <span style=${{minWidth:0}}><div class="nm">${x.r.n} <span class=${'tag sig '+x.kind+(x.weak?' weak':'')}>${x.kind==='buy'?'Buy':x.kind==='sell'?'Sell':'Higher'}</span></div>
           <div class="meta"><${PosTag} p=${x.r.pos}/><${TeamTag} t=${x.r.team}/><span>then: board ${x.r.pos}${x.b} · experts ${x.r.pos}${x.e}</span></div></span>
         <span class="mono" style=${{textAlign:'right'}}>${x.r.pos}${x.a}<div class="meta" style=${{justifyContent:'flex-end'}}>since · ${x.g}g</div></span></button>`) : html`<div class="empty" style=${{padding:16}}>No calls here.</div>`}</div>`; }
 
@@ -2973,11 +3012,11 @@ function App(){
 
   // value history: built the first time a player is opened (about a dozen past boards), then kept until the data or format changes
   const [hist, setHist] = useState(null), [wantHist, setWantHist] = useState(false);
-  const histKey = M ? JSON.stringify(cfg)+'|'+(D.meta&&D.meta.at)+'|'+JSON.stringify((D.adj&&D.adj.rows)||{})+'|'+(D.comps?1:0) : '';
+  const histKey = M ? JSON.stringify(cfg)+'|'+(D.meta&&D.meta.at)+'|'+JSON.stringify((D.adj&&D.adj.rows)||{})+'|'+(D.comps?1:0)+'|'+(D.mkth&&D.mkth.at||0) : '';
   useEffect(()=>{
     if(!(open || wantHist) || !M || (hist && hist.key===histKey)) return;
     const t = setTimeout(()=>{ try{
-      const H = valueHistory(players, {...cfg, __class:(D.classes&&D.classes.years)||{}, __comps:D.comps||null, __mktC:M.mktC||null, __noBase:1}, (D.adj&&D.adj.rows)||{}, M.season, now);
+      const H = valueHistory(players, {...cfg, __class:(D.classes&&D.classes.years)||{}, __comps:D.comps||null, __mktC:M.mktC||null, __noBase:1}, (D.adj&&D.adj.rows)||{}, M.season, now, D.mkth||null);
       setHist({key:histKey, H});
     }catch(e){ console.error(e); setHist({key:histKey, H:[]}); } }, 60);
     return ()=>clearTimeout(t);

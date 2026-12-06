@@ -45,7 +45,7 @@ module.exports = function(page, btFile, compsFile){
         const R = M.rows.map(r=>({r, t:tgt(by[r.k], cp, c, fk)}));
         for(const q of POS){ const Q = R.filter(x=>x.r.pos===q);
           const bp = {}; [...Q].sort((a,b)=>b.r.v-a.r.v).forEach((x,i)=>bp[x.r.k]=i+1);
-          const ap = {}; [...Q].sort((a,b)=>b.t-a.t).forEach((x,i)=>ap[x.r.k]=i+1);
+          const ap = {}; { const tr = rk(Q.map(x=>-x.t)); Q.forEach((x,i)=>ap[x.r.k]=tr[i]); }   // ties (e.g. everyone at zero) share the middle rank, not the board's order
           const ex = Q.filter(x=>x.r.ecr && x.r.ecr[em]).sort((a,b)=>a.r.ecr[em]-b.r.ecr[em]); const ep = {}; ex.forEach((x,i)=>ep[x.r.k]=i+1);
           ex.forEach(x=>rows.push({Y:cp.Y, mid:cp.mid, pos:q, n:x.r.n, b:bp[x.r.k], e:ep[x.r.k], a:ap[x.r.k], t:x.t, age:x.r.ageNow})); } }
       out[fk] = rows; }
