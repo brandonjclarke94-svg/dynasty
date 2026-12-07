@@ -1292,6 +1292,9 @@ function PastRookies({H, sf}){
     <p class="note">Finish = rank in the class by points above replacement over every season since, through this season so far (green: finished 8+ spots better than our rank; red: 8+ worse). Experts = FantasyPros rookie consensus that week. Rookies the experts ranked who were drafted; 12-team ${sf ? 'superflex' : '1QB'} PPR. Since Dec 7 2026 rookies who haven't played yet lean 75% on the experts: this table shows that method on every class.</p></div>`; }
 function Picks({M, classes, canEdit, onClass, pro, needPro, rh}){
   useEffect(()=>{ needPro && needPro(); }, []);
+  const [sub, setSub] = useState(()=>lsGet('dvb.pickTab', 'picks')); const pickSub = v => { setSub(v); lsSet('dvb.pickTab', v); };
+  const subBar = html`<div class="moreseg" style=${{margin:'4px 0 10px'}}><${Seg} label="Picks view" value=${sub} onChange=${pickSub} opts=${[['picks','Pick values'],['pro','Rookie rankings'],['past','Past classes']]}/></div>`;
+  if(sub==='past') return html`${subBar}${rh ? html`<${PastRookies} H=${rh} sf=${M.cfg.sf || M.cfg.qb>=2}/>` : html`<div class="panel empty"><b>Past classes not loaded yet</b><span>They arrive with the next data refresh.</span></div>`}`;
   const P = M.picks || [];
   if(!P.length) return html`<div class="panel empty"><b>No pick values yet</b><span>Pick values come from the last two rookie classes, which haven't loaded.</span></div>`;
   const top = M.rows[0].v, Y = P[0].yr;
@@ -1317,7 +1320,8 @@ function Picks({M, classes, canEdit, onClass, pro, needPro, rh}){
       </tbody></table></div>
       <p class="note">Pick = projected NFL draft pick (* = in no mock yet: estimated from his rookie rank). Experts = expert rookie rank. "Like #" = where that value would rank on today's overall board. ${pro.src}</p>
       <details class="more"><summary>How it works</summary><p class="sub">Draft capital is the strongest single sign of a rookie's future, so each prospect starts as the board values a rookie at his projected pick, age and position. On the 2021-24 classes, expert rookie rankings just before the draft predicted the first two NFL seasons a little better than the draft-slot board alone (0.526 vs 0.485), and the 50/50 blend did best (0.527 superflex, 0.533 1QB), so the table uses it. Once the real draft happens, the drafted rookies join the main board with their actual pick.</p></details></div>`; })();
-  return html`${classPanel}${proPanel}<${PastRookies} H=${rh} sf=${M.cfg.sf || M.cfg.qb>=2}/><p class="note">A pick is worth the player it usually becomes: the last two rookie classes (${M.season}, ${M.season-1}) ranked best to worst in your format. Future picks: the round average, −10% a year.</p>
+  if(sub==='pro') return html`${subBar}${proPanel || html`<div class="panel empty"><b>No prospect list yet</b></div>`}`;
+  return html`${subBar}${classPanel}<p class="note">A pick is worth the player it usually becomes: the last two rookie classes (${M.season}, ${M.season-1}) ranked best to worst in your format. Future picks: the round average, −10% a year.</p>
     <div class="board">${groups.map(g=>html`<div class="tbl" key=${g.label}><div class="tier"><b>${g.label}</b></div><div class="rowgrp">${g.rows.map(p=>{ const nb = near(p); return html`<div class="row" key=${p.k}>
       <span class="rk" style=${{fontSize:16}}>${p.generic ? p.rd+(['st','nd','rd','th'][p.rd-1]) : p.rd+'.'+String(p.slot).padStart(2,'0')}</span>
       <span style=${{minWidth:0}}><div class="nm">${p.n}</div><div class="meta"><span>about the same as ${nb ? nb.n+' (#'+nb.rank+')' : '–'}</span></div></span>
