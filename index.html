@@ -338,6 +338,7 @@ details.note{margin-top:8px}details.note summary{cursor:pointer;font-weight:600;
 .road{margin:8px 0 0;padding-left:0;list-style:none}.road li{border-left:3px solid var(--accent);padding:4px 0 8px 12px;margin:0 0 6px}.tag.lk{font-size:10px;padding:1px 6px;border-radius:9px;margin-left:4px}.tag.lk.likely{background:var(--good-bg);color:var(--good)}.tag.lk.possible{box-shadow:inset 0 0 0 1px var(--faint);color:var(--muted)}.tag.lk.longshot{background:var(--bad-bg);color:var(--bad,#d9534f)}
 .plan{margin:6px 0 0;padding-left:20px}.plan li{margin:6px 0;line-height:1.45}
 .grd{display:inline-block;min-width:22px;text-align:center;border-radius:5px;padding:1px 4px}.grd.gA{background:var(--good-bg);color:var(--good)}.grd.gB{color:var(--good)}.grd.gD{color:var(--bad,#d9534f)}.grd.gF{background:var(--bad-bg);color:var(--bad,#d9534f)}
+.cpchips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}.cpchips>div{border:1px solid var(--line,#ccd);border-radius:10px;padding:8px}.cpchips span{display:block;font-size:11px;color:var(--muted)}.cpchips b{font-size:14px}
 table.cmp tr.me td{font-weight:700;color:var(--accent)}
 .kv3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
 .kv3 div{background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
@@ -1138,7 +1139,7 @@ function Row({r, top, onOpen, posView, mv, eg, star}){
 }
 
 const AGES = [['all','Any age'],['u24','24 & under'],['25-28','25–28'],['29+','29+']];
-function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine, pro, needPro, rh}){
+function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine, pro, needPro, rh, colp}){
   const red = cfg.league==='redraft';
   const [pos, setPos] = useState(()=>lsGet('dvb.pos','ALL'));
   const [sort, setSort] = useState('rank');
@@ -1151,7 +1152,7 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
   if(pos==='PK' && red){ setTimeout(()=>setPos('ALL'),0); }
   const posOpts = [['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE'], ...(red?[]:[['PK','Picks']]), ['MINE','★ Mine']];
   const modeBar = html`<div class="controls"><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>setCfg({...cfg, league:v})} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/>${red ? null : html`<${Seg} label="Team direction" value=${cfg.mode||'neutral'} onChange=${v=>setCfg({...cfg, mode:v})} opts=${[['win','Win now'],['neutral','Neutral'],['rebuild','Rebuild']]}/>`}</div>`;
-  if(pos==='PK' && !red) return html`<div class="toolbar">${modeBar}<div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${posOpts}/></div></div><${Picks} M=${M} classes=${classes} canEdit=${canEdit} onClass=${onClass} pro=${pro} needPro=${needPro} rh=${rh}/>`;
+  if(pos==='PK' && !red) return html`<div class="toolbar">${modeBar}<div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${posOpts}/></div></div><${Picks} M=${M} classes=${classes} canEdit=${canEdit} onClass=${onClass} pro=${pro} needPro=${needPro} rh=${rh} colp=${colp}/>`;
   const posView = pos!=='ALL' && pos!=='MINE', qq = normName(q);
   const mineR = r => posView ? r.prank : r.rank, ecrR = r => posView ? r.ecrPos : r.ecrRank;
   const isMine = pos==='MINE';
@@ -1304,8 +1305,9 @@ function PastRookies({H, sf}){
     </tbody></table></div>
     ${F.rows.length > 24 ? html`<button class="lnk" onClick=${()=>setAll(!all)}>${all ? 'Show top 24' : `Show all ${F.rows.length}`}</button>` : null}
     <p class="note">Finish = rank in the class by points above replacement over every season since, through this season so far (green: finished 8+ spots better than our rank; red: 8+ worse). Experts = FantasyPros rookie consensus that week. Rookies the experts ranked who were drafted; 12-team ${sf ? 'superflex' : '1QB'} PPR. Since Dec 7 2026 rookies who haven't played yet lean 75% on the experts: this table shows that method on every class.</p></div>`; }
-function Picks({M, classes, canEdit, onClass, pro, needPro, rh}){
+function Picks({M, classes, canEdit, onClass, pro, needPro, rh, colp}){
   useEffect(()=>{ needPro && needPro(); }, []);
+  const [openPro, setOpenPro] = useState(null);
   const [sub, setSub] = useState(()=>lsGet('dvb.pickTab', 'picks')); const pickSub = v => { setSub(v); lsSet('dvb.pickTab', v); };
   const subBar = html`<div class="moreseg" style=${{margin:'4px 0 10px'}}><${Seg} label="Picks view" value=${sub} onChange=${pickSub} opts=${[['picks','Pick values'],['pro','Rookie rankings'],['past','Past classes']]}/></div>`;
   if(sub==='past') return html`${subBar}${rh ? html`<${PastRookies} H=${rh} sf=${M.cfg.sf || M.cfg.qb>=2}/>` : html`<div class="panel empty"><b>Past classes not loaded yet</b><span>They arrive with the next data refresh.</span></div>`}`;
@@ -1330,7 +1332,7 @@ function Picks({M, classes, canEdit, onClass, pro, needPro, rh}){
       <p class="sub">Rookie rankings for the ${pro.year} class: each prospect valued like a rookie taken at his projected NFL pick, then blended 50/50 with expert rookie rankings (${pro.rkSrc||'none yet'}). Mock drafts and rankings move a lot before April.</p>
       ${pro.ratio!=null ? html`<p class="note" style=${{marginTop:8}}>Its top ${pro.n} are worth ${fmt(100*pro.ratio,0)}% of the ${M.season} class's top ${pro.n} (valued the same way: draft slot only, at the age they were drafted). That reads as <b>${L[sug].label}</b>${sug!==cur ? `; the ${pro.year} picks are currently set to ${L[cur].label}` : ''}.${canEdit && sug!==cur ? html` <button class="lnk" onClick=${()=>onClass(pro.year, sug)}>Set ${pro.year} to ${L[sug].label}</button>` : ''}</p>` : null}
       <div class="tblwrap"><table><thead><tr><th>#</th><th>Prospect</th><th>Pick</th><th>Experts</th><th>Value</th><th>Like #</th></tr></thead><tbody>
-      ${pro.rows.map((r,i)=>html`<tr key=${r.n}><td class="mono">${i+1}</td><td class="nm"><${PosTag} p=${r.pos}/> ${r.n}<small class="fasub">${r.school}${r.ageEst ? '' : ' · age '+fmt(r.age,1)}</small></td><td>${r.pick}${r.est ? '*' : ''}</td><td>${r.erk||'–'}</td><td>${fmtV(r.v)}</td><td>${r.like}</td></tr>`)}
+      ${pro.rows.map((r,i)=>html`<${React.Fragment} key=${r.n}><tr onClick=${()=>setOpenPro(openPro===r.n ? null : r.n)} style=${{cursor:'pointer'}}><td class="mono">${i+1}</td><td class="nm"><${PosTag} p=${r.pos}/> ${r.n}${colp && colp.p && colp.p[normName(r.n)+'|'+r.pos] ? ' ›' : ''}<small class="fasub">${r.school}${r.ageEst ? '' : ' · age '+fmt(r.age,1)}</small></td><td>${r.pick}${r.est ? '*' : ''}</td><td>${r.erk||'–'}</td><td>${fmtV(r.v)}</td><td>${r.like}</td></tr>${openPro===r.n ? html`<tr><td colspan="6"><${CollegeProfile} C=${colp} n=${r.n} pos=${r.pos}/></td></tr>` : null}</${React.Fragment}>`)}
       </tbody></table></div>
       <p class="note">Pick = projected NFL draft pick (* = in no mock yet: estimated from his rookie rank). Experts = expert rookie rank. "Like #" = where that value would rank on today's overall board. ${pro.src}</p>
       <details class="more"><summary>How it works</summary><p class="sub">Draft capital is the strongest single sign of a rookie's future, so each prospect starts as the board values a rookie at his projected pick, age and position. On the 2021-24 classes, expert rookie rankings just before the draft predicted the first two NFL seasons a little better than the draft-slot board alone (0.526 vs 0.485), and the 50/50 blend did best (0.527 superflex, 0.533 1QB), so the table uses it. Once the real draft happens, the drafted rookies join the main board with their actual pick.</p></details></div>`; })();
@@ -1548,7 +1550,25 @@ function ValueHistory({r, H, M, MK}){
     <p class="note" style=${{margin:'4px 0 0'}}>Tap a point: the board rebuilt with the games played by then.${hasE || hasF ? ' Experts and market: their rank on that date, at what that rank was worth on the board.' : ''}${hasF ? ' Market data starts Nov 20, 2026.' : ''}</p></div>`;
 }
 
-function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H, MK, onCompare}){
+// College profile, PlayerProfiler-style: breakout age, share of the team's yards, yards per team pass attempt, season by
+// season, with percentiles against RBs/WRs/TEs drafted since 2017. For reading only: tested Dec 7 2026, these didn't make
+// the rookie rankings more predictive once draft slot and expert ranks are in (NFL teams draft on the same production).
+function colPct(T, q, m, v){ const t = T && T[q] && T[q][m]; if(!t || v==null) return null; let i = 0; while(i < t.length && t[i] <= v) i++; return Math.round(Math.max(0, Math.min(100, (i-1)*5))); }
+function CollegeProfile({C, n, pos, ath}){
+  if(!C || !C.p || !['RB','WR','TE'].includes(pos)) return null; const P = C.p[normName(n)+'|'+pos]; if(!P) return null;
+  const pc = (m, v, low) => { const x = colPct(C.pct, pos, m, v); return x==null ? '' : ` · ${low ? 100-x : x}th pct`; };
+  const rb = pos==='RB', pct = x => fmt(100*x, 0)+'%';
+  const chips = [
+    ['Breakout age', P.bo!=null ? fmt(P.bo,1)+pc('bo', P.bo, true) : 'none yet', rb ? 'first season with 20% of team yards from scrimmage' : `first season with ${pos==='TE'?'15':'20'}% of team receiving yards`],
+    rb ? ['Share of team yards', pct(P.tys)+pc('tys', P.tys), 'final season, rushing + receiving'] : ['Best share of team rec. yards', pct(P.best)+pc('best', P.best), 'best college season'],
+    ['Yards per team pass att.', fmt(P.yp,2)+pc('yp', P.yp), 'final season, receiving yards / team pass attempts'],
+    ath!=null ? ['Athleticism', (ath>=0?'+':'')+fmt(ath,1)+' SD', 'vs '+pos+'s at the combine'] : null].filter(Boolean);
+  return html`<div class="sec"><span class="eyebrow">College profile · ${P.col}</span>
+    <div class="cpchips">${chips.map(([a,b,c])=>html`<div key=${a} title=${c}><span>${a}</span><b class="mono">${b}</b></div>`)}</div>
+    <div class="tscroll"><table class="cmp"><thead><tr><th>Yr</th><th>Team</th><th>Age</th>${rb ? html`<th>Rush</th><th>Rush %</th>` : null}<th>Rec</th><th>Yds</th><th>Rec %</th><th>YPTPA</th></tr></thead><tbody>
+      ${P.S.map(x=>html`<tr key=${x[0]}><td>${String(x[0]).slice(2)}</td><td>${x[1]}</td><td>${x[2]!=null ? fmt(x[2],1) : '–'}</td>${rb ? html`<td>${x[8]}</td><td>${pct(x[9])}</td>` : null}<td>${x[3]}</td><td>${x[4]}</td><td>${pct(x[5])}</td><td>${fmt(x[6],2)}</td></tr>`)}</tbody></table></div>
+    <p class="note">Percentiles vs ${pos}s drafted since 2017. For context only: on 2017-25 classes these didn't add to draft slot and expert ranks in predicting NFL results. ${C.src}</p></div>`; }
+function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H, MK, onCompare, colp}){
   const [adj, setAdj] = useState(r.adj||0);
   useEffect(()=>{ const f = e=>{ if(e.key==='Escape') onClose(); }; window.addEventListener('keydown', f); return ()=>window.removeEventListener('keydown', f); }, []);
   const c = PV[r.pos], st = r.st, S = M.season;
@@ -1582,6 +1602,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
     <div class="sec"><span class="eyebrow">Profile</span><div class="charts"><${ValueHistory} r=${r} H=${H} M=${M} MK=${MK}/><${PpgChart} r=${r} M=${M}/><${CareerChart} r=${r}/></div></div>
     <div class="sec"><span class="eyebrow">Situation</span><${RoleVolume} r=${r} M=${M}/><${Situation} r=${r} M=${M} canEdit=${canEdit} onSave=${onOut}/>
     ${r.ath!=null && r.pos!=='WR' ? html`<p class="sub">Athleticism: ${r.ath>=0?'+':''}${fmt(r.ath,1)} SD vs ${r.pos}s at the combine.</p>` : null}
+    ${r.dy && r.dy>=2017 ? html`<${CollegeProfile} C=${colp} n=${r.n} pos=${r.pos} ath=${r.ath}/>` : null}
     ${r.comp ? html`<p class="sub">Depth chart: ${r.comp[3] ? `he's already ${r.pos==='WR'?'one of the top two receivers':'the lead '+(r.pos==='RB'?'back':r.pos)} on ${r.team}, so nobody is ahead of him` : r.comp[1] ? `the ${r.pos==='WR'?'WR2':r.pos+'1'} he has to beat on ${r.team} is ${r.comp[1]} (${fmt(r.comp[2],1)} PPG)` : `no established ${r.pos} ahead of him on ${r.team}`}, ${r.comp[0]>=0.5?'a crowded room':r.comp[0]<=-0.5?'an open path':'a typical room'} (${r.comp[0]>=0?'+':''}${fmt(r.comp[0],1)} SD).</p>` : null}
     ${r.dp && st.dpE && Math.abs(st.dpE-r.dp)>=0.5 && (r.ath!=null || r.comp) ? html`<p class="sub">While draft slot still counts for him, ${r.ath!=null && r.pos!=='WR' && r.comp ? 'athleticism and depth chart together make him' : r.comp ? 'the depth chart makes him' : 'that makes him'} play like pick ${fmt(st.dpE)} instead of ${r.dp}.</p>` : null}
     </div>
@@ -3189,7 +3210,7 @@ function App(){
           const r = await fetch('data.json', {cache:'no-store'}); if(!r.ok) throw new Error('no data');
           const d = await r.json(), o = {};
           ['meta','adj','defaults','classes','injuries','outlook',...POS].forEach(k=>{ o[k] = d[k]||null; o['_'+k] = true; });
-          if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects; if(d.rk) o.rk = d.rk; if(d.rkhist) o.rkhist = d.rkhist;
+          if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects; if(d.rk) o.rk = d.rk; if(d.rkhist) o.rkhist = d.rkhist; if(d.colprof) o.colprof = d.colprof;
           fetch('fc.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.v && alive) setD(o2=>({...o2, fc:f})); }).catch(()=>{});
           fetch('own.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.rows && alive) setD(o2=>({...o2, own:f})); }).catch(()=>{});   // ESPN rostered %, refreshed daily
           fetch('hist_mkt.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.ecr && alive) setD(o2=>({...o2, mkth:f})); }).catch(()=>{});   // expert + market rank history (value chart)
@@ -3207,6 +3228,7 @@ function App(){
       unsubs.push(db.doc('board/own').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, own:d})); }, ()=>{}));   // ESPN rostered %
       unsubs.push(db.doc('board/fc').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.v) setD(o=>({...o, fc:d})); }, ()=>{}));   // public trade values (FantasyCalc)
       unsubs.push(db.doc('board/prospects').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, prospects:d})); }, ()=>{}));
+      unsubs.push(db.doc('board/colprof').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.p) setD(o=>({...o, colprof:d})); }, ()=>{}));
       unsubs.push(db.doc('board/rkhist').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.classes) setD(o=>({...o, rkhist:d})); }, ()=>{}));
       unsubs.push(db.doc('board/rk').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, rk:d})); }, ()=>{}));   // FantasyPros rookie consensus   // next year's college prospects
       unsubs.push(db.doc('board/slmap').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d) setD(o=>({...o, slmap:d})); }, ()=>{}));   // Sleeper ids (older boards)
@@ -3318,7 +3340,7 @@ function App(){
       ${loaded && (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream'||view==='market'||view==='short') ? html`<div class="moreseg"><${Seg} label="More" value=${view} onChange=${go} opts=${[['stream','This week'],['market','Buy/Sell'],['short','Shortlist'],['compare','Compare'],['chart','Chart'],['format','Format'],['method','Method']]}/></div>` : null}
       ${!loaded ? html`<div class="panel empty"><b>Loading the board</b><span>Fetching the latest values.</span></div>`
         : view==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} mine=${mine} onOpen=${r=>setOpen(r.k)} go=${go}/>`
-        : view==='board' ? html`<${Board} rh=${D.rkhist} M=${M} status=${status} onOpen=${r=>setOpen(r.k)} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null} needPro=${()=>setWantPro(true)}/>`
+        : view==='board' ? html`<${Board} rh=${D.rkhist} colp=${D.colprof} M=${M} status=${status} onOpen=${r=>setOpen(r.k)} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null} needPro=${()=>setWantPro(true)}/>`
         : view==='chart' ? html`<${Chart} M=${M} mine=${mine} onOpen=${r=>setOpen(r.k)}/>`
         : view==='trade' ? html`<${Trade} M=${M} cfg=${cfg} setCfg=${setCfg} players=${players} slmap=${D.slmap||null} fc=${D.fc||null} H=${hist && hist.key===histKey ? hist.H : null} needH=${()=>setWantHist(true)} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))} onOpen=${r=>setOpen(r.k)} onStar=${keys=>{ const s = new Set(keys); setMine(s); lsSet('dvb.mine', [...s]); }}/>`
         : view==='draft' ? html`<${Draft} M=${M} players=${players} cfg=${cfg} setCfg=${setCfg} D=${D} now=${now} onOpen=${r=>setOpen(r.k)}/>`
@@ -3331,7 +3353,7 @@ function App(){
     </main>
     <nav class="tabs" aria-label="Sections"><div class="wrap">${[TABS[0], TABS[1], TABS[3], TABS[4], ['more','More', ico(html`<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`)]].map(([v,l,ic])=>{ const cur = v==='more' ? (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream'||view==='market'||view==='short') : view===v;
       return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (['method','chart','compare','format','market','short'].includes(view) ? view : 'stream') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
-    ${openRow ? html`<${Sheet} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} MK=${D.mkth||null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}`;
+    ${openRow ? html`<${Sheet} colp=${D.colprof} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} MK=${D.mkth||null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}`;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
 window.__dvb = {rankAll};
