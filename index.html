@@ -1281,10 +1281,24 @@ function PastRookies({H, sf}){
   const C = H.classes[y] || H.classes[ys[0]], F = C[sf ? 'sf' : 'oneqb'] || C.sf, rows = all ? F.rows : F.rows.slice(0, 24);
   const avg = k => ys.reduce((a,yy)=>a+((H.classes[yy][sf?'sf':'oneqb']||H.classes[yy].sf).sp[k]),0)/ys.length;
   const miss = r => r.f - r.o, col = d => d <= -8 ? 'var(--good)' : d >= 8 ? 'var(--bad,#d9534f)' : 'var(--muted)';
+  // head to head with the experts: a rookie counts when the two ranks differ by 2+ spots and one landed 3+ spots closer
+  // to where he actually finished
+  // Rookies with no points above replacement all share one middle rank; when both rankings had such a player inside that
+  // group, there's no telling who was closer, so he isn't counted.
+  const h2h = (rs, n) => { const w = [], l = [], z = rs.find(r=>r.p===0), zs = z ? 2*z.f - n : Infinity;
+    rs.forEach(r=>{ if(Math.abs(r.o-r.e) < 2) return; if(r.p===0 && Math.min(r.o, r.e) >= zs) return; const d = Math.abs(r.e-r.f) - Math.abs(r.o-r.f);
+    if(d >= 3) w.push({...r, d}); else if(d <= -3) l.push({...r, d:-d}); }); w.sort((a,b)=>b.d-a.d); l.sort((a,b)=>b.d-a.d); return {w, l}; };
+  const HH = h2h(F.rows, F.n), tot = ys.reduce((a,yy)=>{ const G = (H.classes[yy][sf?'sf':'oneqb'])||H.classes[yy].sf, x = h2h(G.rows, G.n); return {w:a.w+x.w.length, l:a.l+x.l.length}; }, {w:0, l:0});
+  const hhList = (xs, good) => xs.length ? html`<ul class="why">${xs.slice(0,6).map(r=>html`<li key=${r.n}><${PosTag} p=${r.pos}/> <b>${r.n}</b> <span class="note">ours ${r.o} · experts ${r.e} · finished ${r.f}: ${good ? 'we were' : 'the experts were'} ${r.d} spots closer</span></li>`)}</ul>` : html`<p class="note">None.</p>`;
   return html`<div class="panel"><h2>Past rookie classes</h2><p class="sub">What the rookie rankings would have been in late August before each class's first season, using only what was known then, and how each class has actually finished.</p>
     <div class="moreseg" style=${{margin:'8px 0'}}><${Seg} label="Class" value=${y} onChange=${setY} opts=${ys.map(x=>[x, x])}/></div>
     <div class="kv3"><div><span>Our ranking</span><b class="mono">${F.sp.ours.toFixed(2)}</b></div><div><span>Experts</span><b class="mono">${F.sp.experts.toFixed(2)}</b></div><div><span>Draft slot only</span><b class="mono">${F.sp.board.toFixed(2)}</b></div></div>
     <p class="note">How well each order matched the finish (1.00 = perfect). All ${ys.length} classes: ours ${avg('ours').toFixed(2)}, experts ${avg('experts').toFixed(2)}, draft slot only ${avg('board').toFixed(2)}.${y==ys[0] ? ' This class has played one partial season: early days.' : ''}</p>
+    <h3 style=${{marginTop:12}}>Head to head with the experts, ${y}: ${HH.w.length} won, ${HH.l.length} lost</h3>
+    <p class="note">Rookies where our rank and the experts' differ by 2+ spots, and one landed 3+ spots closer to his finish (rookies with no points yet, ranked low by both, aren't counted). All ${ys.length} classes: ${tot.w} won, ${tot.l} lost.</p>
+    <div style=${{marginTop:6}}><b style=${{color:'var(--good)'}}>Won</b>${hhList(HH.w, true)}</div>
+    <div style=${{marginTop:6}}><b style=${{color:'var(--bad,#d9534f)'}}>Lost</b>${hhList(HH.l, false)}</div>
+    <h3 style=${{marginTop:12}}>The full class</h3>
     <div class="tblwrap"><table><thead><tr><th>Ours</th><th>Rookie</th><th>Pick</th><th>Experts</th><th>Finish</th></tr></thead><tbody>
       ${rows.map(r=>html`<tr key=${r.n}><td class="mono">${r.o}</td><td class="nm"><${PosTag} p=${r.pos}/> ${r.n}<small class="fasub">${r.g} games · ${r.p} pts above replacement</small></td><td>${r.dp||'–'}</td><td>${r.e}</td><td class="mono" style=${{color:col(miss(r)), fontWeight:700}}>${r.f}</td></tr>`)}
     </tbody></table></div>
