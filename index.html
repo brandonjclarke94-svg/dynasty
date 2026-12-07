@@ -1262,6 +1262,11 @@ function Dashboard({M, D, cfg, mine, onOpen, go}){
     </div>`;
 }
 
+function proRanks(rk, rows, M){ if(!rk || !rk.rows || !rk.rows.length || !rows.length) return null;
+  const pn = new Set(rows.map(r=>normName(r.n))), drafted = new Set(M.rows.filter(r=>r.dy===M.season).map(r=>normName(r.n)));
+  const top = rk.rows.slice(0, 40), inP = top.filter(x=>pn.has(normName(x[0]))).length, inD = top.filter(x=>drafted.has(normName(x[0]))).length;
+  if(inD > inP || inP < 12) return null;   // still last year's class
+  const o = {}, byN = Object.fromEntries(rows.map(r=>[normName(r.n), r.n])); rk.rows.forEach((x,i)=>{ const n = byN[normName(x[0])]; if(n && o[n]==null) o[n] = i+1; }); return o; }
 function Picks({M, classes, canEdit, onClass, pro, needPro}){
   useEffect(()=>{ needPro && needPro(); }, []);
   const P = M.picks || [];
@@ -1282,12 +1287,13 @@ function Picks({M, classes, canEdit, onClass, pro, needPro}){
   const proPanel = !pro ? null : pro.busy ? html`<div class="panel"><h2>${pro.year} class</h2><p class="sub">Valuing the ${pro.year} prospects…</p></div>` : (()=>{
     const L = CLASS_LEVELS, sug = pro.ratio==null ? null : pro.ratio>=1.2 ? 'loaded' : pro.ratio>=1.06 ? 'strong' : pro.ratio<=0.88 ? 'weak' : 'average', cur = C[pro.year]||'average';
     return html`<div class="panel"><h2>${pro.year} class</h2>
-      <p class="sub">Top college prospects, each valued like a rookie taken at his projected NFL pick. ${pro.src} Mock drafts move a lot before April.</p>
+      <p class="sub">Rookie rankings for the ${pro.year} class: each prospect valued like a rookie taken at his projected NFL pick, then blended 50/50 with expert rookie rankings (${pro.rkSrc||'none yet'}). Mock drafts and rankings move a lot before April.</p>
       ${pro.ratio!=null ? html`<p class="note" style=${{marginTop:8}}>Its top ${pro.n} are worth ${fmt(100*pro.ratio,0)}% of the ${M.season} class's top ${pro.n} (valued the same way: draft slot only, at the age they were drafted). That reads as <b>${L[sug].label}</b>${sug!==cur ? `; the ${pro.year} picks are currently set to ${L[cur].label}` : ''}.${canEdit && sug!==cur ? html` <button class="lnk" onClick=${()=>onClass(pro.year, sug)}>Set ${pro.year} to ${L[sug].label}</button>` : ''}</p>` : null}
-      <div class="tblwrap"><table><thead><tr><th>Prospect</th><th>Pick</th><th>Value</th><th>Like #</th></tr></thead><tbody>
-      ${pro.rows.map(r=>html`<tr key=${r.n}><td class="nm"><${PosTag} p=${r.pos}/> ${r.n}<small class="fasub">${r.school}</small></td><td>${r.pick}</td><td>${fmtV(r.v)}</td><td>${r.like}</td></tr>`)}
+      <div class="tblwrap"><table><thead><tr><th>#</th><th>Prospect</th><th>Pick</th><th>Experts</th><th>Value</th><th>Like #</th></tr></thead><tbody>
+      ${pro.rows.map((r,i)=>html`<tr key=${r.n}><td class="mono">${i+1}</td><td class="nm"><${PosTag} p=${r.pos}/> ${r.n}<small class="fasub">${r.school}${r.ageEst ? '' : ' · age '+fmt(r.age,1)}</small></td><td>${r.pick}${r.est ? '*' : ''}</td><td>${r.erk||'–'}</td><td>${fmtV(r.v)}</td><td>${r.like}</td></tr>`)}
       </tbody></table></div>
-      <p class="note">Pick = projected NFL draft pick. "Like #" = where that value would rank on today's overall board.</p></div>`; })();
+      <p class="note">Pick = projected NFL draft pick (* = in no mock yet: estimated from his rookie rank). Experts = expert rookie rank. "Like #" = where that value would rank on today's overall board. ${pro.src}</p>
+      <details class="more"><summary>How it works</summary><p class="sub">Draft capital is the strongest single sign of a rookie's future, so each prospect starts as the board values a rookie at his projected pick, age and position. On the 2021-24 classes, expert rookie rankings just before the draft predicted the first two NFL seasons a little better than the draft-slot board alone (0.526 vs 0.485), and the 50/50 blend did best (0.527 superflex, 0.533 1QB), so the table uses it. Once the real draft happens, the drafted rookies join the main board with their actual pick.</p></details></div>`; })();
   return html`${classPanel}${proPanel}<p class="note">A pick is worth the player it usually becomes: the last two rookie classes (${M.season}, ${M.season-1}) ranked best to worst in your format. Future picks: the round average, −10% a year.</p>
     <div class="board">${groups.map(g=>html`<div class="tbl" key=${g.label}><div class="tier"><b>${g.label}</b></div><div class="rowgrp">${g.rows.map(p=>{ const nb = near(p); return html`<div class="row" key=${p.k}>
       <span class="rk" style=${{fontSize:16}}>${p.generic ? p.rd+(['st','nd','rd','th'][p.rd-1]) : p.rd+'.'+String(p.slot).padStart(2,'0')}</span>
@@ -1650,6 +1656,23 @@ function leagueTeams(L, M, idx, now){
     byR[holder].picks.push({...base, k:`${base.k}@${orig}`, n:`${y} ${ord[r-1]}${slot ? ` (${r}.${pad(slot)} by record)` : ''}${from ? ' from '+from : ''}`, orig}); });
   teams.forEach(t=>t.picks.sort((a,b)=>b.v-a.v));
   return teams; }
+// every team's direction, the Team report's rule: this season (record and points for, weighted up as the season goes, plus
+// this season's lineup) against the dynasty lineup and total value. Shared by the report and the trade finder.
+function teamDirs(teams, c, N){
+  const n = teams.length, third = Math.ceil(n/3), V = r => r.v;
+  const rankOf = (vals, hiGood=true) => { const o = vals.map((v,i)=>[v,i]).sort((a,b)=>hiGood ? b[0]-a[0] : a[0]-b[0]), r = new Array(vals.length); o.forEach(([,i],j)=>r[i]=j+1); return r; };
+  const gp = teams.reduce((a,t)=>a+t.w+t.l+t.t,0)/Math.max(1,n);
+  const fut = teams.map(t=>lineup(t.rows, c, V)), now = teams.map(t=>lineup(t.rows, c, N));
+  const all = teams.map((t,i)=>fut[i].tot + t.rows.filter(r=>!fut[i].used.has(r)).reduce((a,r)=>a+Math.max(0,r.v),0) + t.picks.reduce((a,p)=>a+Math.max(0,p.v),0));
+  const rNowL = rankOf(now.map(x=>x.tot)), rFut = rankOf(fut.map(x=>x.tot)), rAll = rankOf(all);
+  const rRec = rankOf(teams.map(t=>(t.w+0.5*t.t)/Math.max(1,t.w+t.l+t.t) + t.pf*1e-6)), rPF = rankOf(teams.map(t=>t.pf));
+  const wRec = gp>=4 ? Math.min(0.7, 0.3 + 0.4*(gp-4)/6) : 0;
+  const rNow = rankOf(teams.map((t,i)=>wRec*(0.75*rRec[i] + 0.25*rPF[i]) + (1-wRec)*rNowL[i]), false);
+  const dir = teams.map((t,i)=>{ const a = rNow[i], b = rFut[i], cc = rAll[i];
+    if(a<=third) return b<=Math.ceil(n/2) ? 'contend' : 'closing';
+    if(a>n-third) return b<=Math.ceil(n/2) || cc<=third ? 'retool' : 'rebuild';
+    return b<=third || cc<=third ? 'rising' : 'middle'; });
+  return {dir, rNow, rFut, rAll, rRec}; }
 // trade finder: packages that raise your value on this board and/or your starting lineup, which the other manager should
 // see as fair or better at consensus (market) prices, and that don't gut his lineup by his own (market) read
 function findTrades(teams, me, c, mv, nowV){
@@ -1659,9 +1682,9 @@ function findTrades(teams, me, c, mv, nowV){
   const N = nowV ? (r => r.pos==='PK' ? 0 : Math.max(0, nowV[r.k]||0)) : V;
   // each partner's direction: contenders (top third by record, or by this season's lineup early on) weigh their lineup fully,
   // rebuilders barely, and a rebuilder won't take on an older package than he sends (he wants youth and picks)
-  const gp = teams.reduce((a,t)=>a+t.w+t.l+t.t,0)/Math.max(1,teams.length), nowTot = teams.map(t=>lineup(t.rows, c, N).tot);
-  const standing = teams.map((t,i)=>({i, s: gp>=4 ? (t.w + 0.5*t.t)/Math.max(1,t.w+t.l+t.t) + nowTot[i]*1e-9 : nowTot[i]})).sort((a,b)=>b.s-a.s).map(x=>x.i);
-  const third = Math.ceil(teams.length/3), dirOf = i => { const r = standing.indexOf(i); return r < third ? 'win' : r >= teams.length - third ? 'rebuild' : 'neutral'; };
+  // (Dec 7 2026: was the record alone; now the Team report's rule, so a 2-10 team with a young core is a retool, not a seller
+  // of youth, and a winning team with an old lineup is buying for now.)
+  const TD = teamDirs(teams, c, N), dirOf = i => ({contend:'win', closing:'win', rebuild:'rebuild'})[TD.dir[i]] || 'neutral';
   const lamOf = d => ({win:1, neutral:0.5, rebuild:0.15})[d];
   // Roster construction: each team keeps enough playable players at every position to field its lineup with a backup
   // (superflex or 2QB: 3 QBs; 1QB: 2; RB/WR/TE: the starters at that position plus one). Playable = at least half the
@@ -1859,13 +1882,14 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
   const modeFor = R ? {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[R.mine.dir] : null;
   const fitLines = x => { if(!R) return []; const o = [], mineP = R.mine.pos;
     x.give.forEach(r=>{ const t = aud[r.k]; if(t==='sell') o.push(`Moves ${r.n}, on your Shop list.`); else if(t==='high') o.push(`Moves ${r.n} while he's priced high.`); else if(t==='core') o.push(`Gives up ${r.n}, one of your core players: only worth it for what comes back.`); else if(t==='hold') o.push(`Sends ${r.n}, who the market undervalues: you're selling low on him.`); });
-    const gotQ = [...new Set(x.get.filter(r=>r.pos!=='PK' && R.myNeed.includes(r.pos)).map(r=>r.pos))]; gotQ.forEach(q=>o.push(`Fills a need: your ${q} grade is ${mineP[q].g} (${ordn(mineP[q].rk)}).`));
     return o; };
-  const key = teams.map(t=>t.rid+':'+t.rows.length).join(',')+'|'+me+'|'+cfg.mode+'|'+mv.src+'|'+JSON.stringify(mv.lg||0)+'|'+M.rows.length+'|'+(M.rows[0]&&M.rows[0].v)+'|'+(nowV?1:0);
-  useEffect(()=>{ setRes(null); const t = setTimeout(()=>{ try{ setRes({key, list:findTrades(teams, me, M.cfg, mv, nowV)}); }catch(e){ console.error(e); setRes({key, list:[]}); } }, 30); return ()=>clearTimeout(t); }, [key]);
+  const tnv = tradesLocked(L) ? null : nowV;
+  const key = teams.map(t=>t.rid+':'+t.rows.length).join(',')+'|'+me+'|'+cfg.mode+'|'+mv.src+'|'+JSON.stringify(mv.lg||0)+'|'+M.rows.length+'|'+(M.rows[0]&&M.rows[0].v)+'|'+(tnv?1:0);
+  useEffect(()=>{ setRes(null); const t = setTimeout(()=>{ try{ setRes({key, list:findTrades(teams, me, M.cfg, mv, tnv)}); }catch(e){ console.error(e); setRes({key, list:[]}); } }, 30); return ()=>clearTimeout(t); }, [key]);
   const T = teams[me];
   return html`<div class="panel"><h2>Trade finder</h2>
       <p class="sub">Deals that help you on this board and that the other manager should accept at market prices.</p>
+      ${!tnv && nowV ? html`<p class="note">Trades are locked in this league until the season ends, so these are offseason deals: both starting lineups are judged on dynasty values, not on what's left of this season.</p>` : null}
       ${R && modeFor && (cfg.mode||'neutral')!==modeFor ? html`<p class="note warnt">The Team report reads your team as ${RPT_LAB[R.mine.dir]}, but your direction is set to ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[cfg.mode||'neutral']}. <button class="lnk" onClick=${()=>setCfg({...cfg, mode:modeFor})}>Use ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[modeFor]}</button></p>` : null}
       <details class="note"><summary>How it works</summary><p class="note" style=${{margin:"6px 0 0"}}>Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that help you and that the other manager should accept at ${mv.lg ? 'your league\'s prices' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc)' : 'expert prices'}.</p><details class="more"><summary>How it works</summary><p class="sub">Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that raise your value on this board or your starting lineup, which the other manager should see as fair or better at ${mv.lg ? 'your league\'s prices (FantasyCalc, adjusted by the trades your leaguemates have actually made)' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc, from real dynasty trades)' : 'expert-consensus prices'}. That gap, where the board likes a player more than the market, is where the edge is. Deals respect roster fit: neither team takes on a position it's already loaded at (top third of the league) unless it sends one back, and anyone added there has to start. "Your starters" is this season's lineup (rest-of-season values). Each manager is read by where his team stands: contenders (top third) care about points now, rebuilders (bottom third) about long-term value, and won't take on an older package. One star counts for more than two lesser players adding up to the same value, and a team that has to cut someone to fit a 2-for-1 pays for that roster spot.</p></details></details>
 </div>
@@ -1908,10 +1932,7 @@ function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
   // this season: the record counts more as the season goes (fully from week 10), the lineup still matters for the rest of it
   const wRec = gp>=4 ? Math.min(0.7, 0.3 + 0.4*(gp-4)/6) : 0;
   const nowS = X.map((x,i)=>wRec*(0.75*rRec[i] + 0.25*rPF[i]) + (1-wRec)*rNowL[i]), rNow = rankOf(nowS, false);
-  const dirOf = i => { const a = rNow[i], b = rFut[i], c = rAll[i];
-    if(a<=third) return b<=Math.ceil(n/2) ? 'contend' : 'closing';
-    if(a>n-third) return b<=Math.ceil(n/2) || c<=third ? 'retool' : 'rebuild';
-    return b<=third || c<=third ? 'rising' : 'middle'; };
+  const TD = teamDirs(teams, cfg, N), dirOf = i => TD.dir[i];
   X.forEach((x,i)=>{ x.rNow = rNow[i]; x.rFut = rFut[i]; x.rAll = rAll[i]; x.rPk = rPk[i]; x.rAge = rAge[i]; x.rRec = rRec[i]; x.dir = dirOf(i); });
   // position strength: each team's starters at each position on dynasty values, ranked; depth = playable backups
   const slots = {QB:(cfg.qb||1)+(cfg.sf?1:0), RB:cfg.rb||2, WR:cfg.wr||3, TE:cfg.te||1};
@@ -2006,11 +2027,13 @@ function roadMap(teams, me, M, cfg, mv, nowV, act, nSteps){
     x.get.forEach(r=>acquired.add(r.k)); cur = next; }
   return {start, steps, end: steps.length ? steps[steps.length-1].after : start}; }
 
+const tradesLocked = L => { const lg = L && L.league, st = (lg && lg.settings)||{}, wk = st.leg || st.last_scored_leg || 0; return !!(lg && lg.status==='in_season' && st.trade_deadline && wk > st.trade_deadline); };
 function Report({teams, me, M, cfg, setCfg, mv, nowV, lg, L, onOpen, go}){
+  const tnv = tradesLocked(L) ? null : nowV;   // trades locked: the next trade happens for next season, so "this season" doesn't count
   const R = useMemo(()=>{ try{ return teamReport(teams, me, M, cfg, mv, nowV, lg, L); }catch(e){ console.error(e); return null; } }, [teams, me, M, cfg, mv, nowV, lg, L]);
-  const trades = useMemo(()=>{ if(!R) return null; try{ return findTrades(teams, me, M.cfg, mv, nowV).slice(0,3); }catch(e){ console.error(e); return []; } }, [R]);
+  const trades = useMemo(()=>{ if(!R) return null; try{ return findTrades(teams, me, M.cfg, mv, tnv).slice(0,3); }catch(e){ console.error(e); return []; } }, [R]);
   const [road, setRoad] = useState(null), rk = R ? R.mine.t.rid+'|'+(cfg.mode||'neutral')+'|'+teams.map(t=>t.rows.length).join(',')+'|'+(mv?mv.src:'') : '';
-  useEffect(()=>{ if(!R) return; setRoad(null); const h = setTimeout(()=>{ try{ setRoad({rk, ...roadMap(teams, me, M, M.cfg, mv, nowV, R.act, 4)}); }catch(e){ console.error(e); setRoad({rk, steps:[]}); } }, 60); return ()=>clearTimeout(h); }, [rk, R]);
+  useEffect(()=>{ if(!R) return; setRoad(null); const h = setTimeout(()=>{ try{ setRoad({rk, ...roadMap(teams, me, M, M.cfg, mv, tnv, R.act, 4)}); }catch(e){ console.error(e); setRoad({rk, steps:[]}); } }, 60); return ()=>clearTimeout(h); }, [rk, R]);
   if(!R) return html`<div class="panel empty"><b>Couldn't build the report</b><span>Try Refresh on the league.</span></div>`;
   const {X, mine, n, third, audit, targets, partners, waivers, timing} = R, T = mine.t, dir = mine.dir;
   const modeFor = {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[dir];
@@ -3122,7 +3145,7 @@ function App(){
           const r = await fetch('data.json', {cache:'no-store'}); if(!r.ok) throw new Error('no data');
           const d = await r.json(), o = {};
           ['meta','adj','defaults','classes','injuries','outlook',...POS].forEach(k=>{ o[k] = d[k]||null; o['_'+k] = true; });
-          if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects;
+          if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects; if(d.rk) o.rk = d.rk;
           fetch('fc.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.v && alive) setD(o2=>({...o2, fc:f})); }).catch(()=>{});
           fetch('own.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.rows && alive) setD(o2=>({...o2, own:f})); }).catch(()=>{});   // ESPN rostered %, refreshed daily
           fetch('hist_mkt.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.ecr && alive) setD(o2=>({...o2, mkth:f})); }).catch(()=>{});   // expert + market rank history (value chart)
@@ -3139,7 +3162,8 @@ function App(){
       unsubs.push(db.doc('board/projw').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.sleeper) setD(o=>({...o, projw:d})); }, ()=>{}));   // Sleeper + ESPN weekly projections
       unsubs.push(db.doc('board/own').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, own:d})); }, ()=>{}));   // ESPN rostered %
       unsubs.push(db.doc('board/fc').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.v) setD(o=>({...o, fc:d})); }, ()=>{}));   // public trade values (FantasyCalc)
-      unsubs.push(db.doc('board/prospects').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, prospects:d})); }, ()=>{}));   // next year's college prospects
+      unsubs.push(db.doc('board/prospects').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, prospects:d})); }, ()=>{}));
+      unsubs.push(db.doc('board/rk').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, rk:d})); }, ()=>{}));   // FantasyPros rookie consensus   // next year's college prospects
       unsubs.push(db.doc('board/slmap').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d) setD(o=>({...o, slmap:d})); }, ()=>{}));   // Sleeper ids (older boards)
       unsubs.push(db.doc('board/week').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, week:d})); }, ()=>{}));   // this week's player news (status, role)
       unsubs.push(db.doc('board/sched').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.games) setD(o=>({...o, sched:d})); }, ()=>{}));   // this season's schedule and betting lines (Streamers)
@@ -3196,20 +3220,30 @@ function App(){
   // next year's college prospects (board/prospects): valued by a second run of the board with them added as rookies who
   // haven't played, rescaled to today's board; the last class is valued the same way at zero games for a like-for-like ratio
   const [wantPro, setWantPro] = useState(false), [pro, setPro] = useState(null);
-  const proKey = M && D.prospects ? JSON.stringify(cfg)+'|'+(D.meta&&D.meta.at)+'|'+(D.prospects.at||D.prospects.year)+'|'+(D.comps?1:0) : '';
+  const proKey = M && D.prospects ? JSON.stringify(cfg)+'|'+(D.meta&&D.meta.at)+'|'+(D.prospects.at||D.prospects.year)+'|'+(D.comps?1:0)+'|'+(D.rk&&D.rk.date||'') : '';
   useEffect(()=>{ if(!wantPro || !proKey || (pro && pro.key===proKey)) return; setPro({key:proKey, busy:true, year:D.prospects.year});
     const t = setTimeout(()=>{ try{
-      const Y = D.prospects.year, ad = Date.now(), pros = (D.prospects.rows||[]).filter(x=>POS.includes(x.pos)).map(x=>({k:'pro_'+normName(x.n), n:x.n, pos:x.pos, team:String(Y), age:x.age-((new Date(Y,8,1)-ad)/(365.25*864e5)), ad, dp:x.pick, dy:Y, s:{}, pro:1, school:x.school}));
+      const Y = D.prospects.year, ad = Date.now(), pros = (D.prospects.rows||[]).filter(x=>POS.includes(x.pos)).map(x=>({k:'pro_'+normName(x.n), n:x.n, pos:x.pos, team:String(Y), age:x.age-((new Date(Y,8,1)-ad)/(365.25*864e5)), ad, dp:x.pick, dy:Y, s:{}, pro:1, school:x.school, rk:x.rk||null, est:x.est, ageEst:x.ageEst, age0:x.age}));
       // last class as it stood before its first game: same players, no NFL record
       const yr = 365.25*864e5, sept = y => new Date(y,8,1).getTime();
       const last = players.filter(p=>p.dy===M.season && p.dp).map(p=>({...p, k:'was_'+p.k, s:{}, pro:1, inj:null, ovr:null, rep:null, out:null, comp:null, team:String(Y), dy:Y, ad,
         age:(p.age - ((p.ad||ad) - sept(M.season))/yr) - (sept(Y) - ad)/yr}));   // as a prospect a year on, at the age he was at his own draft
       const run = rankAll([...players, ...pros, ...last], {...cfg, __class:(D.classes&&D.classes.years)||{}, __comps:D.comps||null, __mktC:M.mktC||null, __noBase:1}, now, (D.adj&&D.adj.rows)||{});
       const byNow = Object.fromEntries(M.rows.map(r=>[r.k, r.v])), rat = run.rows.filter(r=>byNow[r.k]>50).map(r=>byNow[r.k]/r.v).sort((a,b)=>a-b), f = rat.length ? rat[rat.length>>1] : 1;
-      const src = Object.fromEntries(pros.map(p=>[p.k, p])), rows = run.rows.filter(r=>src[r.k]).map(r=>{ const v = r.v*f; return {n:r.n, pos:r.pos, school:src[r.k].school, pick:src[r.k].dp, v, like:M.rows.filter(x=>x.v>v).length+1}; }).sort((a,b)=>b.v-a.v);
+      const src = Object.fromEntries(pros.map(p=>[p.k, p])), rows = run.rows.filter(r=>src[r.k]).map(r=>{ const v = r.v*f; return {n:r.n, pos:r.pos, school:src[r.k].school, pick:src[r.k].dp, est:src[r.k].est, ageEst:src[r.k].ageEst, age:src[r.k].age0, rk:src[r.k].rk, v, v0:v}; }).sort((a,b)=>b.v-a.v);
+      // Expert rookie ranks, blended 50/50 with the board's order (log ranks), then the class's own values are handed out in
+      // the blended order. Tested on the 2021-24 classes (expert ranks just before each draft, judged on the first two NFL
+      // seasons): the draft-slot board alone 0.485 superflex / 0.501 1QB, experts alone 0.526 / 0.526, the 50/50 blend
+      // 0.527 / 0.533. Consensus (FantasyPros, via DynastyProcess) once it covers the class; a single ranker until then.
+      const fpRk = proRanks(D.rk, rows, M), useRk = fpRk || null;
+      rows.forEach(r=>{ r.erk = useRk ? useRk[r.n] : r.rk; });
+      const wr = rows.filter(r=>r.erk), lad = wr.map(r=>r.v).sort((a,b)=>b-a);
+      if(wr.length >= 8){ const bo = {}, eo = {}; wr.slice().sort((a,b)=>b.v-a.v).forEach((r,i)=>bo[r.n]=i+1); wr.slice().sort((a,b)=>a.erk-b.erk).forEach((r,i)=>eo[r.n]=i+1);
+        wr.map(r=>({r, s:0.5*Math.log(bo[r.n]) + 0.5*Math.log(eo[r.n])})).sort((a,b)=>a.s-b.s).forEach((x,i)=>{ x.r.v = lad[i]; }); }
+      rows.forEach(r=>{ r.like = M.rows.filter(x=>x.v>r.v).length+1; }); rows.sort((a,b)=>b.v-a.v);
       const lastV = run.rows.filter(r=>r.k.startsWith('was_')).map(r=>r.v*f).sort((a,b)=>b-a), n = Math.min(12, rows.length, lastV.length);
       const ratio = n>=6 ? rows.slice(0,n).reduce((a,r)=>a+r.v,0)/lastV.slice(0,n).reduce((a,v)=>a+v,0) : null;
-      setPro({key:proKey, year:Y, rows, ratio, n, src:D.prospects.src||''});
+      setPro({key:proKey, year:Y, rows, ratio, n, src:D.prospects.src||'', rkSrc: fpRk ? 'FantasyPros consensus ('+(D.rk.date||'')+')' : (D.prospects.rkSrc||'')});
     }catch(e){ console.error(e); setPro({key:proKey, year:D.prospects.year, rows:[], ratio:null, n:0, src:''}); } }, 50);
     return ()=>clearTimeout(t); }, [wantPro, proKey]);
   const saveAdj = async (k, v) => { const db = dbRef.current; if(!db) return; const rows = {...((D.adj&&D.adj.rows)||{})}; if(v) rows[k]=v; else delete rows[k]; await db.doc('board/adj').set({rows}); setOpen(null); };
