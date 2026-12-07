@@ -1,5 +1,5 @@
 // Backtest of the CURRENT page engine (rankAll from the page itself, comparable-players library cut to what was known
-// at the time). Boards at the end of 2020-23 and week 8 of 2021-23; judged on what each player actually scored above
+// at the time). Boards at the end of 2020 through the last season with two finished seasons after it, and week 8 of 2021 on; judged on what each player actually scored above
 // replacement over the next two seasons, in the board's own format. Spearman rank correlation, all positions together
 // (the cross-position order) and within each position.
 // Usage: require('./bt_cur.js')(enginePage, btData, compsLib) -> run(cfgOverrides) -> {sf:{all,QB,...}, oneqb:{...}}
@@ -29,7 +29,10 @@ module.exports = function(page, btFile, compsFile){
       if(![Y,Y-1,Y-2].some(y=>s[y]&&s[y][0]>0) && !(p.dy && p.dy>=Y-2 && p.dp)) continue;
       P.push({k:pid, n:p.n, pos:p.pos, age:(t-Date.parse(p.bd))/YR, ad:t, dp:p.dp||null, dy:p.dy||null, s, ecr:ecr[pid]||null, _s0:s0}); }
     cps.push({Y, mid, t, P, lib:lib(mid ? Y-4 : Y-3)}); };
-  for(let Y=2020; Y<=2023; Y++) mk(Y, 0); for(let Y=2021; Y<=2023; Y++) mk(Y, 1);
+  // checkpoints: from 2020 (the first expert ranks) through the last season that has two finished seasons after it
+  const LAST = Math.max(...Object.values(B.S).flatMap(s=>Object.keys(s).map(Number))), LY = Math.min(+(process.env.DVB_BT_LAST||9999), LAST - H);
+  const FY = +(process.env.DVB_BT_FIRST||2020);
+  for(let Y=Math.max(2020,FY); Y<=LY; Y++) mk(Y, 0); for(let Y=Math.max(2021,FY); Y<=LY; Y++) mk(Y, 1);
   const tgt = (p, cp, c, key) => { const {Y, mid} = cp; let s = 0;
     if(mid){ const rest = cum((B.W[Y]||{})[p.k], 99, 9); s += rest ? vorp(rest, p.pos, Y, c, key) : 0; s += vorp(p._s0[Y+1], p.pos, Y+1, c, key); }
     else for(let j=1;j<=H;j++) s += vorp(p._s0[Y+j], p.pos, Y+j, c, key); return s; };
