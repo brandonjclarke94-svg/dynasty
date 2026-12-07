@@ -335,6 +335,7 @@ details.note{margin-top:8px}details.note summary{cursor:pointer;font-weight:600;
 .pbar i{position:absolute;inset:0 auto 0 0;background:var(--ink2);border-radius:5px}
 .pbar i.hi{background:var(--good)} .pbar i.lo{background:var(--bad)}
 .rq{width:100%;max-width:440px;display:block;margin:8px auto}.rq circle{fill:var(--faint)}.rq circle.me{fill:var(--accent)}.rqm{stroke:var(--line,#ccd);stroke-dasharray:3 3}.rql{font-size:10px;fill:var(--muted);font-family:var(--f-mono)}.rqme{font-size:10px;font-weight:700;fill:var(--accent)}
+.road{margin:8px 0 0;padding-left:0;list-style:none}.road li{border-left:3px solid var(--accent);padding:4px 0 8px 12px;margin:0 0 6px}.tag.lk{font-size:10px;padding:1px 6px;border-radius:9px;margin-left:4px}.tag.lk.likely{background:var(--good-bg);color:var(--good)}.tag.lk.possible{box-shadow:inset 0 0 0 1px var(--faint);color:var(--muted)}.tag.lk.longshot{background:var(--bad-bg);color:var(--bad,#d9534f)}
 .plan{margin:6px 0 0;padding-left:20px}.plan li{margin:6px 0;line-height:1.45}
 .grd{display:inline-block;min-width:22px;text-align:center;border-radius:5px;padding:1px 4px}.grd.gA{background:var(--good-bg);color:var(--good)}.grd.gB{color:var(--good)}.grd.gD{color:var(--bad,#d9534f)}.grd.gF{background:var(--bad-bg);color:var(--bad,#d9534f)}
 table.cmp tr.me td{font-weight:700;color:var(--accent)}
@@ -1970,9 +1971,46 @@ function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
   const timing = {wk, deadline:dl, locked: L && L.league && L.league.status==='in_season' && dl && wk > dl, playoffTeams:po, recRank:rRec[me], gp};
   return {X, me, mine, n, third, audit, targets:targets.slice(0,6), partners:partners.slice(0,4), waivers:wv.moves.filter(m=>m.starts && m.gain>0.5).slice(0,2), timing, startV, myNeed, wantNow, act}; }
 
+// ---------- Road map: a chain of trades, each one searched on the roster the one before it leaves you ----------
+// Step 1 is the Trades tab's best idea. Its result becomes your roster (and the partner's), and the trade finder runs again for
+// step 2, and so on, up to four steps, while each step still helps. Players you pick up along the way aren't flipped. Every step
+// has backups with other teams in case the first manager says no. "How likely" is a rule of thumb, not a tested number: it
+// reads the deal at market prices (does he win it?), his team's direction, and how often he trades.
+function applyTrade(teams, x, me){
+  const T = teams.map(t=>({...t, rows:t.rows.slice(), picks:t.picks.slice()})), a = T[me], b = T[x.ti];
+  const gs = new Set(x.give), rs = new Set(x.get), np = xs => xs.filter(r=>r.pos!=='PK');
+  a.rows = [...a.rows.filter(r=>!gs.has(r)), ...np(x.get)]; a.picks = [...a.picks.filter(p=>!gs.has(p)), ...x.get.filter(r=>r.pos==='PK')];
+  b.rows = [...b.rows.filter(r=>!rs.has(r)), ...np(x.give)]; b.picks = [...b.picks.filter(p=>!rs.has(p)), ...x.give.filter(r=>r.pos==='PK')];
+  a.occ += np(x.get).length - np(x.give).length; b.occ += np(x.give).length - np(x.get).length;
+  return T; }
+function teamRanks(teams, me, cfg, nowV){
+  const V = r => r.v, N = nowV ? (r => r.pos==='PK' ? 0 : Math.max(0, nowV[r.k]||0)) : V;
+  const fut = teams.map(t=>lineup(t.rows, cfg, V)), now = teams.map(t=>lineup(t.rows, cfg, N));
+  const all = teams.map((t,i)=>fut[i].tot + t.rows.filter(r=>!fut[i].used.has(r)).reduce((a,r)=>a+Math.max(0,r.v),0) + t.picks.reduce((a,p)=>a+Math.max(0,p.v),0));
+  const rk = vals => 1 + vals.filter(v=>v > vals[me]).length, pos = {};
+  POS.forEach(q=>{ pos[q] = 1 + fut.filter(f=>f.by[q] > fut[me].by[q]).length; });
+  return {fut:rk(fut.map(f=>f.tot)), now:rk(now.map(f=>f.tot)), all:rk(all), pos, futV:fut[me].tot, allV:all[me]}; }
+function likelyOf(x, teams, act){ const pkg = Math.max(x.gM, x.rM, 1), m = x.theirMk/pkg, opp = x.tDir==='rebuild' || x.tDir==='win';
+  let s = m >= 0.03 ? 2 : m >= -0.01 ? 1 : 0; if(opp && x.theirLine > 0.5) s++; if(!(act[teams[x.ti].rid] > 0)) s--;
+  return s >= 2 ? 'Likely' : s >= 1 ? 'Possible' : 'Long shot'; }
+function roadMap(teams, me, M, cfg, mv, nowV, act, nSteps){
+  let cur = teams; const acquired = new Set(), steps = [], start = teamRanks(teams, me, cfg, nowV);
+  for(let k=0; k<(nSteps||4); k++){
+    const list = findTrades(cur, me, cfg, mv, nowV).filter(x=>!x.give.some(r=>acquired.has(r.k)));
+    if(!list.length) break; const x = list[0];
+    // backups: other managers, ideally for the same player you're sending or the same position you're filling
+    const need = new Set(x.get.filter(r=>r.pos!=='PK').map(r=>r.pos)), gk = new Set(x.give.map(r=>r.k));
+    const alts = list.slice(1).filter(y=>y.ti!==x.ti).map(y=>({y, sc:(y.give.some(r=>gk.has(r.k)) ? 2 : 0) + (y.get.some(r=>need.has(r.pos)) ? 1 : 0)})).sort((a,b)=>b.sc-a.sc || b.y.score-a.y.score).slice(0,2).map(o=>o.y);
+    const next = applyTrade(cur, x, me), after = teamRanks(next, me, cfg, nowV);
+    steps.push({x, alts, after, partner:cur[x.ti].name, likely:likelyOf(x, cur, act), altL:alts.map(y=>({name:cur[y.ti].name, likely:likelyOf(y, cur, act)}))});
+    x.get.forEach(r=>acquired.add(r.k)); cur = next; }
+  return {start, steps, end: steps.length ? steps[steps.length-1].after : start}; }
+
 function Report({teams, me, M, cfg, setCfg, mv, nowV, lg, L, onOpen, go}){
   const R = useMemo(()=>{ try{ return teamReport(teams, me, M, cfg, mv, nowV, lg, L); }catch(e){ console.error(e); return null; } }, [teams, me, M, cfg, mv, nowV, lg, L]);
   const trades = useMemo(()=>{ if(!R) return null; try{ return findTrades(teams, me, M.cfg, mv, nowV).slice(0,3); }catch(e){ console.error(e); return []; } }, [R]);
+  const [road, setRoad] = useState(null), rk = R ? R.mine.t.rid+'|'+(cfg.mode||'neutral')+'|'+teams.map(t=>t.rows.length).join(',')+'|'+(mv?mv.src:'') : '';
+  useEffect(()=>{ if(!R) return; setRoad(null); const h = setTimeout(()=>{ try{ setRoad({rk, ...roadMap(teams, me, M, M.cfg, mv, nowV, R.act, 4)}); }catch(e){ console.error(e); setRoad({rk, steps:[]}); } }, 60); return ()=>clearTimeout(h); }, [rk, R]);
   if(!R) return html`<div class="panel empty"><b>Couldn't build the report</b><span>Try Refresh on the league.</span></div>`;
   const {X, mine, n, third, audit, targets, partners, waivers, timing} = R, T = mine.t, dir = mine.dir;
   const modeFor = {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[dir];
@@ -2006,6 +2044,19 @@ function Report({teams, me, M, cfg, setCfg, mv, nowV, lg, L, onOpen, go}){
       <ul class="why" style=${{marginTop:8}}>${fact.map(f=>html`<li key=${f}>${f}</li>`)}</ul>
       ${timingNote ? html`<p class="note warnt">${timingNote}</p>` : null}</div>
     <div class="panel"><h2>The plan</h2>${plan.length ? html`<ol class="plan">${plan}</ol>` : html`<p class="note">No clear moves right now: the roster fits its direction.</p>`}</div>
+    ${(()=>{ if(!road || road.rk!==rk) return html`<div class="panel empty"><b>Mapping a trade path…</b><span>Searching the league one trade at a time.</span></div>`;
+      if(!road.steps.length) return html`<div class="panel"><h2>Road map</h2><p class="note">No chain of trades clearly helps right now${(cfg.mode||'neutral')!==modeFor ? ': try setting your direction first' : ''}.</p></div>`;
+      const S0 = road.start, E = road.end, ph = i => timing.locked ? (i<2 ? 'When trading reopens after the season' : 'Before your rookie draft') : (i<2 ? 'Now' : timing.deadline && timing.wk < timing.deadline ? 'Before the deadline (week '+timing.deadline+')' : 'Next');
+      const nm = xs => xs.map(r=>r.n).join(' + '), dlt = (a,b) => a===b ? ordn(b) : html`${ordn(a)} → <b>${ordn(b)}</b>`;
+      return html`<div class="panel"><h2>Road map</h2><p class="sub">A path of trades, each one built on the roster the step before leaves you. If a manager says no, try a backup; the later steps still mostly hold, since they use different players.</p>
+        <div class="kv3"><div><span>Dynasty lineup</span><b class="mono">${dlt(S0.fut, E.fut)}</b></div><div><span>Total value</span><b class="mono">${dlt(S0.all, E.all)}</b></div>${timing.locked ? html`<div><span>Trades</span><b class="mono">${road.steps.length}</b></div>` : html`<div><span>This season</span><b class="mono">${dlt(S0.now, E.now)}</b></div>`}</div>
+        <ol class="road">${road.steps.map((st,i)=>{ const x = st.x, prev = i ? road.steps[i-1].after : S0, ch = POS.filter(q=>st.after.pos[q]!==prev.pos[q]).map(q=>`${q} ${ordn(prev.pos[q])} → ${ordn(st.after.pos[q])}`);
+          return html`<li key=${i}><span class="eyebrow">Step ${i+1} · ${ph(i)}</span>
+            <div><b>With ${st.partner}</b> <span class=${'tag lk '+st.likely.replace(' ','').toLowerCase()}>${st.likely}</span></div>
+            <div class="note" style=${{margin:'2px 0'}}>Send ${nm(x.give)} · Get ${nm(x.get)}</div>
+            <div class="note" style=${{margin:'2px 0'}}>Value ${x.myGain>=0?'+':''}${fmt(x.myGain)}${ch.length ? ' · '+ch.join(', ') : ''} · dynasty lineup ${ordn(st.after.fut)}</div>
+            ${st.alts.length ? html`<div class="note" style=${{margin:'2px 0'}}>If they say no: ${st.alts.map((y,j)=>`${st.altL[j].name} (send ${nm(y.give)}, get ${nm(y.get)}; ${st.altL[j].likely.toLowerCase()})`).join(' · or ')}</div>` : null}</li>`; })}</ol>
+        <p class="note">How likely is a rule of thumb, not a tested number: whether he wins the deal at market prices, whether it fits his team's direction, and whether he trades at all. Each step uses your direction (${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[cfg.mode||'neutral']}).</p></div>`; })()}
     <div class="panel"><h2>Where every team stands</h2><p class="sub">Across: this season (right = better). Up: the dynasty lineup (top = better).</p>${quad}
       <div class="tscroll"><table class="cmp"><thead><tr><th>Team</th><th>Now</th><th>Ahead</th><th>Picks</th><th>Direction</th></tr></thead><tbody>
         ${X.slice().sort((a,b)=>a.rNow-b.rNow).map(x=>html`<tr key=${x.t.rid} class=${x.i===R.me?'me':''}><td class="nm">${x.t.name}</td><td>${ordn(x.rNow)}</td><td>${ordn(x.rFut)}</td><td>${ordn(x.rPk)}</td><td>${RPT_LAB[x.dir]}</td></tr>`)}</tbody></table></div></div>
