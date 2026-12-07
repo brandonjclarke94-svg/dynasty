@@ -1555,19 +1555,33 @@ function ValueHistory({r, H, M, MK}){
 // the rookie rankings more predictive once draft slot and expert ranks are in (NFL teams draft on the same production).
 function colPct(T, q, m, v){ const t = T && T[q] && T[q][m]; if(!t || v==null) return null; let i = 0; while(i < t.length && t[i] <= v) i++; return Math.round(Math.max(0, Math.min(100, (i-1)*5))); }
 function CollegeProfile({C, n, pos, ath}){
-  if(!C || !C.p || !['RB','WR','TE'].includes(pos)) return null; const P = C.p[normName(n)+'|'+pos]; if(!P) return null;
+  if(!C || !C.p || !POS.includes(pos)) return null; const P = C.p[normName(n)+'|'+pos]; if(!P) return null;
   const pc = (m, v, low) => { const x = colPct(C.pct, pos, m, v); return x==null ? '' : ` · ${low ? 100-x : x}th pct`; };
-  const rb = pos==='RB', pct = x => fmt(100*x, 0)+'%';
-  const chips = [
+  const rb = pos==='RB', q = pos==='QB', pct = x => fmt(100*x, 0)+'%';
+  const chips = q ? [
+    ['Completion %', pct(P.cp)+pc('cp', P.cp), 'final full season (150+ attempts)'],
+    ['Yards per attempt', fmt(P.ypa,2)+pc('ypa', P.ypa), 'final full season'],
+    ['Rush yards per game', fmt(P.rpg,1)+pc('rpg', P.rpg), 'final full season, sacks count as rushes in this data'],
+    ['Seasons as starter', String(P.starts), '150+ attempts'],
+    ath!=null ? ['Athleticism', (ath>=0?'+':'')+fmt(ath,1)+' SD', 'vs QBs at the combine'] : null] : [
     ['Breakout age', P.bo!=null ? fmt(P.bo,1)+pc('bo', P.bo, true) : 'none yet', rb ? 'first season with 20% of team yards from scrimmage' : `first season with ${pos==='TE'?'15':'20'}% of team receiving yards`],
     rb ? ['Share of team yards', pct(P.tys)+pc('tys', P.tys), 'final season, rushing + receiving'] : ['Best share of team rec. yards', pct(P.best)+pc('best', P.best), 'best college season'],
     ['Yards per team pass att.', fmt(P.yp,2)+pc('yp', P.yp), 'final season, receiving yards / team pass attempts'],
-    ath!=null ? ['Athleticism', (ath>=0?'+':'')+fmt(ath,1)+' SD', 'vs '+pos+'s at the combine'] : null].filter(Boolean);
+    ath!=null ? ['Athleticism', (ath>=0?'+':'')+fmt(ath,1)+' SD', 'vs '+pos+'s at the combine'] : null];
+  const cs = chips.filter(Boolean);
+  const head = q ? html`<th>Yr</th><th>Team</th><th>Age</th><th>G</th><th>Att</th><th>Cmp %</th><th>Yds</th><th>YPA</th><th>Rush</th>`
+    : html`<th>Yr</th><th>Team</th><th>Age</th>${rb ? html`<th>Rush</th><th>Rush %</th>` : null}<th>Rec</th><th>Yds</th><th>Rec %</th><th>YPTPA</th>`;
+  const row = x => q ? html`<tr key=${x[0]}><td>${String(x[0]).slice(2)}</td><td>${x[1]}</td><td>${x[2]!=null ? fmt(x[2],1) : '–'}</td><td>${x[3]}</td><td>${x[4]}</td><td>${pct(x[5])}</td><td>${x[6]}</td><td>${fmt(x[7],2)}</td><td>${x[9]}</td></tr>`
+    : html`<tr key=${x[0]}><td>${String(x[0]).slice(2)}</td><td>${x[1]}</td><td>${x[2]!=null ? fmt(x[2],1) : '–'}</td>${rb ? html`<td>${x[8]}</td><td>${pct(x[9])}</td>` : null}<td>${x[3]}</td><td>${x[4]}</td><td>${pct(x[5])}</td><td>${fmt(x[6],2)}</td></tr>`;
   return html`<div class="sec"><span class="eyebrow">College profile · ${P.col}</span>
-    <div class="cpchips">${chips.map(([a,b,c])=>html`<div key=${a} title=${c}><span>${a}</span><b class="mono">${b}</b></div>`)}</div>
-    <div class="tscroll"><table class="cmp"><thead><tr><th>Yr</th><th>Team</th><th>Age</th>${rb ? html`<th>Rush</th><th>Rush %</th>` : null}<th>Rec</th><th>Yds</th><th>Rec %</th><th>YPTPA</th></tr></thead><tbody>
-      ${P.S.map(x=>html`<tr key=${x[0]}><td>${String(x[0]).slice(2)}</td><td>${x[1]}</td><td>${x[2]!=null ? fmt(x[2],1) : '–'}</td>${rb ? html`<td>${x[8]}</td><td>${pct(x[9])}</td>` : null}<td>${x[3]}</td><td>${x[4]}</td><td>${pct(x[5])}</td><td>${fmt(x[6],2)}</td></tr>`)}</tbody></table></div>
-    <p class="note">Percentiles vs ${pos}s drafted since 2017. For context only: on 2017-25 classes these didn't add to draft slot and expert ranks in predicting NFL results. ${C.src}</p></div>`; }
+    <div class="cpchips">${cs.map(([a,b,c])=>html`<div key=${a} title=${c}><span>${a}</span><b class="mono">${b}</b></div>`)}</div>
+    <div class="tscroll"><table class="cmp"><thead><tr>${head}</tr></thead><tbody>${P.S.map(row)}</tbody></table></div>
+    ${P.cm && P.cm.length ? html`<div style=${{marginTop:10}}><b>Similar college profiles</b>
+      <p class="note" style=${{margin:'2px 0 6px'}}>${pos}s drafted 2017-25 closest on ${P.pro ? 'projected ' : ''}draft slot, age and the measures above, and what they did in the NFL (PPR points a game, first two seasons; one for 2025 rookies).</p>
+      <div class="tscroll"><table class="cmp"><thead><tr><th>Player</th><th>Class</th><th>Pick</th><th>NFL ppg</th><th>G</th></tr></thead><tbody>
+      ${P.cm.map(x=>html`<tr key=${x[0]}><td class="nm">${x[0]}</td><td>${x[1]}</td><td>${x[2]||'UDFA'}</td><td class="mono">${fmt(x[3],1)}</td><td>${x[4]}</td></tr>`)}</tbody></table></div>
+      <p class="note">Avg of these ${P.cm.length}: ${fmt(P.cm.reduce((a,x)=>a+x[3],0)/P.cm.length,1)} PPR points a game. Comparables for context, not a projection.</p></div>` : null}
+    <p class="note">Percentiles vs ${pos}s drafted since 2017. For context only: ${q ? 'QB college measures haven\'t been tested against NFL results' : 'on 2017-25 classes the college measures didn\'t add to draft slot and expert ranks in predicting NFL results'}. ${C.src}</p></div>`; }
 function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H, MK, onCompare, colp}){
   const [adj, setAdj] = useState(r.adj||0);
   useEffect(()=>{ const f = e=>{ if(e.key==='Escape') onClose(); }; window.addEventListener('keydown', f); return ()=>window.removeEventListener('keydown', f); }, []);
