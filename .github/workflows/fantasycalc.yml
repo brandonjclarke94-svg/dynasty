@@ -26,6 +26,7 @@ jobs:
           curl -sSL -o /tmp/db_fpecr.parquet https://github.com/dynastyprocess/data/raw/master/files/db_fpecr.parquet
           python3 tools/make_mkthist.py /tmp/db_fpecr.parquet data.json hist_mkt.json
           python3 tools/make_rk.py /tmp/db_fpecr.parquet rk.json || true
+          python3 tools/fetch_trend.py || true
       - run: |
           git config user.name "brandonjclarke94-svg"
           git config user.email "brandonjclarke94-svg@users.noreply.github.com"
@@ -34,4 +35,5 @@ jobs:
           git add proj.json proj_week.json || true
           git add hist_mkt.json || true
           git add rk.json || true
+          git add trend.json trend_hist.json || true
           git diff --cached --quiet || (git commit -m "FantasyCalc values + rostered % $(date -u +%F)" && git pull --rebase -q && git push)

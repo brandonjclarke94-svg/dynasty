@@ -2,3 +2,5 @@ prospects.json prospects
 rk.json rk
 rkhist.json rkhist
 colprof.json colprof
+trend.json trend
+trend_hist.json trendh
