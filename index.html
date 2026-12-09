@@ -1747,7 +1747,9 @@ function teamDirs(teams, c, N){
   const rRec = rankOf(teams.map(t=>(t.w+0.5*t.t)/Math.max(1,t.w+t.l+t.t) + t.pf*1e-6)), rPF = rankOf(teams.map(t=>t.pf));
   const wRec = gp>=4 ? Math.min(0.7, 0.3 + 0.4*(gp-4)/6) : 0;
   const rNow = rankOf(teams.map((t,i)=>wRec*(0.75*rRec[i] + 0.25*rPF[i]) + (1-wRec)*rNowL[i]), false);
+  // redraft: there is no "ahead"; every team is a contender, on the bubble, or a long shot this season
   const dir = teams.map((t,i)=>{ const a = rNow[i], b = rFut[i], cc = rAll[i];
+    if(c.league==='redraft') return a<=third ? 'contend' : a>n-third ? 'out' : 'bubble';
     if(a<=third) return b<=Math.ceil(n/2) ? 'contend' : 'closing';
     if(a>n-third) return b<=Math.ceil(n/2) || cc<=third ? 'retool' : 'rebuild';
     return b<=third || cc<=third ? 'rising' : 'middle'; });
@@ -1861,8 +1863,8 @@ function SleeperPanel({S, M, cfg, setCfg, hasFd, teams, me, setMe}){
     return html`<div class="panel slp"><div class="slphead"><div style=${{minWidth:0}}><h2 style=${{margin:0}}>${lg.name}</h2><span class="eyebrow">${lgSummary(lg)}</span></div>
       <div class="slpbtns"><button class="btn" aria-label="Refresh league" onClick=${()=>S.loadLeague(lg.league_id)} disabled=${S.busy}>${S.busy?'…':'Refresh'}</button><button class="btn" onClick=${()=>{ S.setL(null); S.save({u:S.conn.u, uid:S.conn.uid}); S.findUser(S.conn.u, season); }}>Change</button></div></div>
     <div style=${{marginTop:8}}><select id="slpteam" aria-label="Your team" class="sel" value=${me} onChange=${e=>setMe(+e.target.value)}>${(teams||[]).map((t,i)=>html`<option key=${t.rid} value=${i}>${t.name}${t.user && t.user!==t.name ? ' ('+t.user+')' : ''} · ${t.w}-${t.l}${t.t?'-'+t.t:''}</option>`)}</select></div>
-    <div class="slpdir"><${Seg} label="Team direction" value=${cfg.mode||'neutral'} onChange=${v=>setCfg({...cfg, mode:v})} opts=${[['win','Win now'],['neutral','Neutral'],['rebuild','Rebuild']]}/>
-      ${sug ? html`<span class="note">${ordn(r+1)} of ${n}: ${sug===(cfg.mode||'neutral') ? html`<b>${lab[sug]}</b> fits` : html`<button class="lnk" onClick=${()=>setCfg({...cfg, mode:sug})}>${lab[sug]}</button> fits`}</span>` : null}</div>
+    ${cfg.league==='redraft' ? null : html`<div class="slpdir"><${Seg} label="Team direction" value=${cfg.mode||'neutral'} onChange=${v=>setCfg({...cfg, mode:v})} opts=${[['win','Win now'],['neutral','Neutral'],['rebuild','Rebuild']]}/>
+      ${sug ? html`<span class="note">${ordn(r+1)} of ${n}: ${sug===(cfg.mode||'neutral') ? html`<b>${lab[sug]}</b> fits` : html`<button class="lnk" onClick=${()=>setCfg({...cfg, mode:sug})}>${lab[sug]}</button> fits`}</span>` : null}</div>`}
     ${S.conn && S.conn.prev ? html`<p class="note" style=${{marginTop:6}}>Using this league's lineup and scoring. <button class="lnk" onClick=${()=>{ setCfg(S.conn.prev); S.save({...S.conn, prev:null}); }}>Undo</button></p>` : null}
     ${errTxt ? html`<p class="note warnt">${errTxt}</p>` : null}</div>`; }
   return html`<div class="panel slp"><span class="eyebrow">Sleeper</span><h2 style=${{margin:'2px 0 4px'}}>Connect your league</h2>
@@ -1885,15 +1887,15 @@ function LeagueView({teams, me, M, cfg, mv, lg, mv0, onOpen, onStar}){
   return html`${mine ? html`<div class="panel"><h2>${mine.t.name}</h2><p class="sub">Your starters vs the league (1st = best).</p>
       <div class="posrk">${POS.filter(q=>(q==='QB'?cfg.qb+cfg.sf:q==='TE'?cfg.te:1)>0).map(q=>{ const best = Math.max(...rows.map(x=>x.l.by[q]))||1, r = rk[me][q];
         return html`<div key=${q} class="prk"><span class=${'pos '+q}>${q}</span><div class="pbar"><i style=${{width:(100*mine.l.by[q]/best)+'%'}} class=${r<=Math.ceil(n/3)?'hi':r>n-Math.ceil(n/3)?'lo':''}></i></div><b class="mono">${ordn(r)}</b></div>`; })}</div>
-      <div class="kv3"><div><span>Starters</span><b class="mono">${ordn(rk[me].tot)} of ${n}</b></div><div><span>All players + picks</span><b class="mono">${ordn(byAll.findIndex(x=>x.i===me)+1)} of ${n}</b></div><div><span>Starters' average age</span><b class="mono">${fmt(mine.age,1)}</b></div></div>
-      <p class="note">${dir==='win' ? 'Top-third lineup: Win now fits.' : dir==='rebuild' ? 'Bottom-third lineup: Rebuild may fit better.' : 'Middle of the pack: Neutral fits.'}</p>
+      <div class="kv3"><div><span>Starters</span><b class="mono">${ordn(rk[me].tot)} of ${n}</b></div>${M.redraft ? html`<div><span>Whole roster</span><b class="mono">${ordn(byAll.findIndex(x=>x.i===me)+1)} of ${n}</b></div>` : html`<div><span>All players + picks</span><b class="mono">${ordn(byAll.findIndex(x=>x.i===me)+1)} of ${n}</b></div><div><span>Starters' average age</span><b class="mono">${fmt(mine.age,1)}</b></div>`}</div>
+      ${M.redraft ? html`<p class="note">Rest-of-season values: points above a replacement starter for the games left.</p>` : html`<p class="note">${dir==='win' ? 'Top-third lineup: Win now fits.' : dir==='rebuild' ? 'Bottom-third lineup: Rebuild may fit better.' : 'Middle of the pack: Neutral fits.'}</p>`}
       <div class="controls"><button class="btn" onClick=${()=>onStar(mine.t.rows.map(r=>r.k))}>Star my roster on the board</button></div></div>` : null}
     ${lg ? (()=>{ const name = rid => (teams.find(t=>t.rid===rid)||{}).name || 'Team '+rid, star = M.cfg.star, V = r => r.v;
         const E = (xs, f) => Math.pow(xs.reduce((a,r)=>a+tradeVal(f(r), star), 0), 1/star), recent = lg.trades.slice().sort((a,b)=>b.at-a.at).slice(0, 8);
         const lab = {QB:'QBs', RB:'RBs', WR:'WRs', TE:'TEs', PK:'draft picks'}, diffs = lg.m ? LG_CLS.map(c=>[c, lg.m[c]]).filter(([,x])=>Math.abs(x-1)>=0.08) : [];
         return html`<div class="panel"><h2>Your league's market</h2>
-          <p class="sub">${lg.trades.length} trade${lg.trades.length===1?'':'s'} in this league this season and last the board can value. ${lg.m ? 'Trade tools use FantasyCalc prices adjusted to what your league pays.' : 'With 5+, the tools adjust to your league; until then, FantasyCalc as is.'}</p>
-          ${lg.m ? html`<div class="lgm">${LG_CLS.map(c=>html`<div key=${c}><span>${c==='PK'?'Picks':lab[c]}</span><b class="mono">${Math.abs(lg.m[c]-1)<0.005 ? '0%' : (lg.m[c]>1?'+':'−')+fmt(Math.abs(lg.m[c]-1)*100,0)+'%'}</b></div>`)}</div>
+          <p class="sub">${lg.trades.length} trade${lg.trades.length===1?'':'s'} in this league this season and last the board can value. ${lg.m ? `Trade tools use ${(mv0 && mv0.src) || 'public'} prices adjusted to what your league pays.` : `With 5+, the tools adjust to your league; until then, ${(mv0 && mv0.src) || 'public'} prices as is.`}</p>
+          ${lg.m ? html`<div class="lgm">${LG_CLS.filter(c=>!(M.redraft && c==='PK')).map(c=>html`<div key=${c}><span>${c==='PK'?'Picks':lab[c]}</span><b class="mono">${Math.abs(lg.m[c]-1)<0.005 ? '0%' : (lg.m[c]>1?'+':'−')+fmt(Math.abs(lg.m[c]-1)*100,0)+'%'}</b></div>`)}</div>
             <p class="note">${diffs.length ? 'Compared with the public market, your league pays '+diffs.map(([c,x])=>`${fmt(Math.abs(x-1)*100,0)}% ${x>1?'more':'less'} for ${lab[c]}`).join(', ')+'.' : 'Your league prices players about the same as the public market.'} ${lg.hind ? 'Each trade valued on its date.' : 'Valuing each trade on its date…'}</p>` : null}
           ${recent.length ? html`<h3>Recent trades</h3><div class="lgtr">${recent.map((t,i)=>{ const Ev = xs => Math.pow(xs.reduce((a,v)=>a+tradeVal(v, star), 0), 1/star), bA = Ev(t.brd[0]), bB = Ev(t.brd[1]), mA = Ev(t.pub[0]), mB = Ev(t.pub[1]), wb = bA>=bB?0:1, wm = mA>=mB?0:1, gb = Math.abs(bA-bB)/Math.max(bA,bB,1), gm = Math.abs(mA-mB)/Math.max(mA,mB,1);
             return html`<div class="lgt" key=${i}><div class="lgth"><span class="eyebrow">${new Date(t.at).toLocaleDateString(undefined,{month:'short', day:'numeric', year:'numeric'})}</span></div>
@@ -1944,7 +1946,7 @@ function Waivers({teams, me, M, cfg, mv, onOpen}){
         <div class="tfsides"><div><span class="lbl">Add</span><ul><li><button class="lnk nmb" onClick=${()=>onOpen(x.add)}><${PosTag} p=${x.add.pos}/> ${x.add.n}</button><span class="mono">${fmtV(x.add.v)}</span></li></ul></div>
           <div><span class="lbl">${x.drop ? 'Drop' : 'Open spot'}</span><ul>${x.drop ? html`<li><button class="lnk nmb" onClick=${()=>onOpen(x.drop)}><${PosTag} p=${x.drop.pos}/> ${x.drop.n}</button><span class="mono">${fmtV(x.drop.v)}</span></li>` : html`<li class="nil">Nobody</li>`}</ul></div></div>
         <ul class="why"><li>${x.add.n}: ${line(x.add)}.</li>
-          <li>${x.starts && x.gain>0.5 ? `He'd start for you: your lineup gets ${fmt(x.gain)} better.` : x.drop ? `A bench upgrade: worth ${fmt(x.add.v - x.drop.v)} more on the board than ${x.drop.n}.` : 'A stash worth holding in an open spot.'}</li></ul></div>`)
+          <li>${x.starts && x.gain>0.5 ? `He'd start for you: your lineup gets ${fmt(x.gain)} better.` : x.drop ? `A bench upgrade: worth ${fmt(x.add.v - x.drop.v)} more on the board than ${x.drop.n}.` : (M.redraft ? 'Depth for an open spot: bye weeks and injuries.' : 'A stash worth holding in an open spot.')}</li></ul></div>`)
       : html`<div class="panel empty"><b>No clear pickups</b><span>Nobody available beats your weakest bench player by enough to be worth the move.</span></div>`}
     <div class="panel"><h2>Best available</h2>
       <div class="subtabs" style=${{justifyContent:'flex-start',margin:'8px 0'}}><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
@@ -1958,22 +1960,24 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
   // the Team report's read of your team, so the trade ideas line up with it
   const R = useMemo(()=>{ try{ return teamReport(teams, me, M, cfg, mv, nowV, lg, L); }catch(e){ return null; } }, [teams, me, M, cfg, mv, nowV, lg, L]);
   const aud = R ? Object.fromEntries(R.audit.filter(a=>a.tag).map(a=>[a.r.k, a.tag])) : {};
-  const modeFor = R ? {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[R.mine.dir] : null;
+  const modeFor = R && !M.redraft ? {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[R.mine.dir] : null;
   const fitLines = x => { if(!R) return []; const o = [], mineP = R.mine.pos;
     x.give.forEach(r=>{ const t = aud[r.k]; if(t==='sell') o.push(`Moves ${r.n}, on your Shop list.`); else if(t==='high') o.push(`Moves ${r.n} while he's priced high.`); else if(t==='core') o.push(`Gives up ${r.n}, one of your core players: only worth it for what comes back.`); else if(t==='hold') o.push(`Sends ${r.n}, who the market undervalues: you're selling low on him.`); });
     return o; };
   const tnv = tradesLocked(L) ? null : nowV;
   const key = teams.map(t=>t.rid+':'+t.rows.length).join(',')+'|'+me+'|'+cfg.mode+'|'+mv.src+'|'+JSON.stringify(mv.lg||0)+'|'+M.rows.length+'|'+(M.rows[0]&&M.rows[0].v)+'|'+(tnv?1:0);
-  useEffect(()=>{ setRes(null); const t = setTimeout(()=>{ try{ setRes({key, list:findTrades(teams, me, M.cfg, mv, tnv)}); }catch(e){ console.error(e); setRes({key, list:[]}); } }, 30); return ()=>clearTimeout(t); }, [key]);
+  const redLock = !!(M.redraft && tradesLocked(L));
+  useEffect(()=>{ setRes(null); if(redLock){ setRes({key, list:[]}); return; } const t = setTimeout(()=>{ try{ setRes({key, list:findTrades(teams, me, M.cfg, mv, tnv)}); }catch(e){ console.error(e); setRes({key, list:[]}); } }, 30); return ()=>clearTimeout(t); }, [key]);
   const T = teams[me];
   return html`<div class="panel"><h2>Trade finder</h2>
       <p class="sub">Deals that help you on this board and that the other manager should accept at market prices.</p>
+      ${redLock ? html`<p class="note warnt">Trades are closed for the season in this league, and redraft rosters reset after it, so there are no deals to set up. Waivers are where you can still improve.</p>` : null}
       ${!tnv && nowV ? html`<p class="note">Trades are locked in this league until the season ends, so these are offseason deals: both starting lineups are judged on dynasty values, not on what's left of this season.</p>` : null}
       ${R && modeFor && (cfg.mode||'neutral')!==modeFor ? html`<p class="note warnt">The Team report reads your team as ${RPT_LAB[R.mine.dir]}, but your direction is set to ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[cfg.mode||'neutral']}. <button class="lnk" onClick=${()=>setCfg({...cfg, mode:modeFor})}>Use ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[modeFor]}</button></p>` : null}
       <details class="note"><summary>How it works</summary><p class="note" style=${{margin:"6px 0 0"}}>Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that help you and that the other manager should accept at ${mv.lg ? 'your league\'s prices' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc)' : 'expert prices'}.</p><details class="more"><summary>How it works</summary><p class="sub">Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that raise your value on this board or your starting lineup, which the other manager should see as fair or better at ${mv.lg ? 'your league\'s prices (FantasyCalc, adjusted by the trades your leaguemates have actually made)' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc, from real dynasty trades)' : 'expert-consensus prices'}. That gap, where the board likes a player more than the market, is where the edge is. Deals respect roster fit: neither team takes on a position it's already loaded at (top third of the league) unless it sends one back, and anyone added there has to start. "Your starters" is this season's lineup (rest-of-season values). Each manager is read by where his team stands: contenders (top third) care about points now, rebuilders (bottom third) about long-term value, and won't take on an older package. One star counts for more than two lesser players adding up to the same value, and a team that has to cut someone to fit a 2-for-1 pays for that roster spot.</p></details></details>
 </div>
     ${!res || res.key!==key ? html`<div class="panel empty"><b>Looking through ${teams.length-1} rosters</b><span>Checking a few thousand packages.</span></div>`
-      : !res.list.length ? html`<div class="panel empty"><b>No clear wins right now</b><span>Nothing passed both tests: better for you on this board and fair to them at market prices. Try another team direction.</span></div>`
+      : redLock ? null : !res.list.length ? html`<div class="panel empty"><b>No clear wins right now</b><span>Nothing passed both tests: better for you on this board and fair to them at market prices. Try another team direction.</span></div>`
       : res.list.map((x,i)=>{ const t = teams[x.ti], why = [...x.get.map(r=>whyLine(r,'get',mv)), ...x.give.map(r=>whyLine(r,'give',mv))].filter(Boolean);
         const pg = POS.map(q=>[q, x.myBy[1][q]-x.myBy[0][q]]).sort((a,b)=>b[1]-a[1])[0], tg = POS.map(q=>[q, x.theirBy[1][q]-x.theirBy[0][q]]).sort((a,b)=>b[1]-a[1])[0];
         const hcs = x.get.map(r=>[r, handcuffOf(r, teams[me].rows)]).filter(([,s])=>s);
@@ -1997,7 +2001,7 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
 // (0.45 / 0.48 / 0.45) and extra age penalties did worse still, because the values already price age. So "ahead" is the
 // dynasty lineup, not a projection by year.
 const hurtNow = r => !!(r.inj || ovrLeft(r.ovr, Date.now())>0 || (r.rep && /Out|Doubtful/.test(r.rep.s||'')));
-const RPT_LAB = {contend:'Contender', closing:'Win now', rising:'Rising', middle:'Stuck in the middle', retool:'Retool', rebuild:'Rebuild'};
+const RPT_LAB = {contend:'Contender', closing:'Win now', rising:'Rising', middle:'Stuck in the middle', retool:'Retool', rebuild:'Rebuild', bubble:'Middle of the pack', out:'Chasing'};
 function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
   const n = teams.length, V = r => r.v, N = nowV ? (r => r.pos==='PK' ? 0 : Math.max(0, nowV[r.k]||0)) : V, third = Math.ceil(n/3);
   const gp = teams.reduce((a,t)=>a+t.w+t.l+t.t,0)/Math.max(1,n);
@@ -2023,13 +2027,13 @@ function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
     const deep = rows.filter(r=>!x.fut.used.has(r) && playable(r) && !x.t.ir.has(r.k)).length;
     x.pos[q] = {rk:posRk[i][q].fut, rkNow:posRk[i][q].now, g:grade(posRk[i][q].fut), deep, age: w ? sv.reduce((a,r)=>a+r.v*(r.ageNow||26),0)/w : null,
       need: posRk[i][q].fut > n-third, strong: posRk[i][q].fut <= third, surplus: deep >= 2 || (posRk[i][q].fut <= third && deep >= 1)}; }); });
-  const mine = X[me], T = mine.t, myDir = mine.dir;
+  const mine = X[me], T = mine.t, myDir = mine.dir, red = !!M.redraft;
   // front-loaded value: the share of a player's value the board puts in the next two seasons (a 29-year-old RB's is high)
   const front = r => { const ys = (r.st && r.st.yrs)||[], t = ys.reduce((a,y)=>a+y.yv,0); return t ? ((ys[0]||{yv:0}).yv + (ys[1]||{yv:0}).yv)/t : 0; };
   const buyers = (r, dirs) => X.filter(x=>x.i!==me && dirs.includes(x.dir) && x.pos[r.pos].rk > Math.ceil(n/2)).sort((a,b)=>b.pos[r.pos].rk-a.pos[r.pos].rk).slice(0,3);
   // roster audit
   const rows = T.rows.slice().sort((a,b)=>b.v-a.v), wv = waiverMoves(teams, me, M, cfg), cutK = new Set(wv.moves.filter(m=>m.drop).map(m=>m.drop.k));
-  const audit = rows.map(r=>{ const sg = signalOf(r), st = mine.fut.used.has(r), fr = front(r), mk = mv ? mv(r) : r.v; let tag = null, why = '';
+  const audit = rows.map(r=>{ const sg = red ? null : signalOf(r), st = mine.fut.used.has(r), fr = front(r), mk = mv ? mv(r) : r.v; let tag = null, why = '';
     const needQ = mine.pos[r.pos].need || mine.pos[r.pos].rk > Math.ceil(n/2);
     // Priced high (board well below the experts) is a reason to listen, not by itself a reason to sell: he's only put on the
     // Shop list with a second reason that he's worth more to someone else (not starting for you, spare at a deep position,
@@ -2038,23 +2042,25 @@ function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
     if(sg && sg.kind==='sell' && !sg.weak){ const base0 = `On its own numbers the board has him ${r.pos}${sg.b}${r.prank && r.prank!==sg.b ? ` (${r.pos}${r.prank} after blending in the experts)` : ''}, the experts ${r.pos}${sg.e}: in the past, players like this finished below the experts' rank ${Math.round(100*sg.hit)}% of the time.`;
       if(spare || rebuildFront){ tag = 'sell'; why = base0 + (!st ? ' He isn\'t starting for you, so his trade value is worth more than his spot on your bench.' : rebuildFront ? ` And ${fmt(100*fr,0)}% of his value is in the next two seasons, before you're likely contending.` : ` You're deep at ${r.pos}, so you can move him without a hole.`); }
       else { tag = 'high'; why = base0 + (needQ ? ` But ${r.pos} is one of your weakest spots (${ordn(mine.pos[r.pos].rk)}): only move him for a ${r.pos} back.` : ' He starts for you, though: sell only if the return makes your team better, not just because the price is high.'); } }
-    else if((myDir==='rebuild' || myDir==='retool') && fr >= 0.55 && r.v >= 0.5*(startV[r.pos]||1) && (r.ageNow||0) >= ({QB:31, RB:26, WR:28, TE:29})[r.pos]){ tag = 'sell'; why = `${fmt(100*fr,0)}% of his value is in the next two seasons. Worth more to a contender now than to you by the time you're contending.`; }
+    else if(!red && (myDir==='rebuild' || myDir==='retool') && fr >= 0.55 && r.v >= 0.5*(startV[r.pos]||1) && (r.ageNow||0) >= ({QB:31, RB:26, WR:28, TE:29})[r.pos]){ tag = 'sell'; why = `${fmt(100*fr,0)}% of his value is in the next two seasons. Worth more to a contender now than to you by the time you're contending.`; }
     else if(sg && sg.kind==='buy'){ tag = 'hold'; why = `On its own numbers the board has him ${r.pos}${sg.b}${r.prank && r.prank!==sg.b ? ` (${r.pos}${r.prank} after blending in the experts)` : ''}, the experts ${r.pos}${sg.e}: veteran RB/WR gaps like this went the board's way ${Math.round(100*sg.hit)}% of the time. Don't sell at the market's price.`; }
     else if(cutK.has(r.k)){ tag = 'cut'; why = 'A free agent beats him: see Waivers.'; }
-    else if(st && r.v >= (startV[r.pos]||0)*1.5 && (r.ageNow||30) < ({QB:32, RB:26, WR:28, TE:29})[r.pos]){ tag = 'core'; why = 'A starter well above the league\'s starter line at his position, in his prime or younger.'; }
+    else if(st && r.v >= (startV[r.pos]||0)*1.5 && (red || (r.ageNow||30) < ({QB:32, RB:26, WR:28, TE:29})[r.pos])){ tag = 'core'; why = red ? 'A starter well above the league\'s starter line at his position for the rest of the season.' : 'A starter well above the league\'s starter line at his position, in his prime or younger.'; }
     return {r, tag, why, st, mk, fr}; });
   // targets: players on other rosters who'd start for you at a weak spot, from teams heading the other way, not overpriced
   const myNeed = POS.filter(q=>mine.pos[q].need || mine.pos[q].rk > Math.ceil(n/2));
-  const base = lineup(T.rows, cfg, V).tot, baseN = lineup(T.rows, cfg, N).tot, wantNow = myDir==='contend' || myDir==='closing';
+  const base = lineup(T.rows, cfg, V).tot, baseN = lineup(T.rows, cfg, N).tot, wantNow = red || myDir==='contend' || myDir==='closing';
+  // redraft: everyone plays for this season, so the sellers are the teams falling out of it
+  const sellers = red ? ['out','bubble'] : ['rebuild','retool'];
   // targets: players another team can spare. Contending, you want this season's points from a team that's selling (players
   // whose value is mostly in the next two seasons, or who start for you now). Building, you want young players a contender
   // isn't starting this season (they value points now). Never one the board thinks the market overrates.
   const targets = [];
-  X.forEach(x=>{ if(x.i===me) return; const opp = wantNow ? ['rebuild','retool'].includes(x.dir) : ['contend','closing','middle'].includes(x.dir);
+  X.forEach(x=>{ if(x.i===me) return; const opp = wantNow ? sellers.includes(x.dir) : ['contend','closing','middle'].includes(x.dir);
     if(!opp) return;
     x.t.rows.forEach(r=>{ if(!myNeed.includes(r.pos) || r.v < 0.6*(startV[r.pos]||1)) return; const sg = signalOf(r);
       if(sg && sg.kind==='sell') return;
-      if(wantNow && front(r) < 0.45 && (r.ageNow||0) < ({QB:30, RB:26, WR:28, TE:28})[r.pos]) return;   // a seller keeps his young core
+      if(!red && wantNow && front(r) < 0.45 && (r.ageNow||0) < ({QB:30, RB:26, WR:28, TE:28})[r.pos]) return;   // a seller keeps his young core
       if(!wantNow && ((r.ageNow||30) > ({QB:28, RB:25, WR:26, TE:27})[r.pos] || x.now.used.has(r))) return;   // a contender won't move a starter
       const gain = (wantNow ? lineup([...T.rows, r], cfg, N).tot - baseN : lineup([...T.rows, r], cfg, V).tot - base);
       if(gain <= 0.5) return; const mk = mv ? mv(r) : r.v;
@@ -2063,13 +2069,13 @@ function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
   // trade partners: complementary needs, opposite direction, and how often they trade
   const act = {}; ((lg && lg.trades)||[]).forEach(t=>t.rids.forEach(rid=>act[rid]=(act[rid]||0)+1));
   const partners = X.filter(x=>x.i!==me).map(x=>{ const give = POS.filter(q=>mine.pos[q].need && x.pos[q].surplus), get = POS.filter(q=>x.pos[q].need && mine.pos[q].surplus);
-    const opp = (wantNow && ['rebuild','retool'].includes(x.dir)) || (!wantNow && ['contend','closing'].includes(x.dir));
+    const opp = (wantNow && sellers.includes(x.dir) && !(red && x.dir===myDir)) || (!wantNow && ['contend','closing'].includes(x.dir));
     const sc = 2*give.length + 2*get.length + (opp ? 2 : 0) + Math.min(2, (act[x.t.rid]||0)/3);
     return {x, give, get, opp, trades:act[x.t.rid]||0, sc}; }).sort((a,b)=>b.sc-a.sc);
   // league timing
   const st = (L && L.league && L.league.settings)||{}, wk = st.leg || st.last_scored_leg || 0, dl = st.trade_deadline||0, po = st.playoff_teams||0;
   const timing = {wk, deadline:dl, locked: L && L.league && L.league.status==='in_season' && dl && wk > dl, playoffTeams:po, recRank:rRec[me], gp};
-  return {X, me, mine, n, third, audit, targets:targets.slice(0,6), partners:partners.slice(0,4), waivers:wv.moves.filter(m=>m.starts && m.gain>0.5).slice(0,2), timing, startV, myNeed, wantNow, act}; }
+  return {X, me, mine, n, third, audit, targets:targets.slice(0,6), partners:partners.slice(0,4), waivers:wv.moves.filter(m=>m.starts && m.gain>0.5).slice(0, red ? 3 : 2), timing, startV, myNeed, wantNow, act, red}; }
 
 // ---------- Road map: a chain of trades, each one searched on the roster the one before it leaves you ----------
 // Step 1 is the Trades tab's best idea. Its result becomes your roster (and the partner's), and the trade finder runs again for
@@ -2112,16 +2118,22 @@ function Report({teams, me, M, cfg, setCfg, mv, nowV, lg, L, onOpen, go}){
   const R = useMemo(()=>{ try{ return teamReport(teams, me, M, cfg, mv, nowV, lg, L); }catch(e){ console.error(e); return null; } }, [teams, me, M, cfg, mv, nowV, lg, L]);
   const trades = useMemo(()=>{ if(!R) return null; try{ return findTrades(teams, me, M.cfg, mv, tnv).slice(0,3); }catch(e){ console.error(e); return []; } }, [R]);
   const [road, setRoad] = useState(null), rk = R ? R.mine.t.rid+'|'+(cfg.mode||'neutral')+'|'+teams.map(t=>t.rows.length).join(',')+'|'+(mv?mv.src:'') : '';
-  useEffect(()=>{ if(!R) return; setRoad(null); const h = setTimeout(()=>{ try{ setRoad({rk, ...roadMap(teams, me, M, M.cfg, mv, tnv, R.act, 4)}); }catch(e){ console.error(e); setRoad({rk, steps:[]}); } }, 60); return ()=>clearTimeout(h); }, [rk, R]);
+  const redLock = !!(M.redraft && tradesLocked(L));   // redraft past the deadline: no more trades this season, and rosters reset after it
+  useEffect(()=>{ if(!R) return; setRoad(null); if(redLock){ setRoad({rk, steps:[]}); return; } const h = setTimeout(()=>{ try{ setRoad({rk, ...roadMap(teams, me, M, M.cfg, mv, tnv, R.act, 4)}); }catch(e){ console.error(e); setRoad({rk, steps:[]}); } }, 60); return ()=>clearTimeout(h); }, [rk, R]);
   if(!R) return html`<div class="panel empty"><b>Couldn't build the report</b><span>Try Refresh on the league.</span></div>`;
   const {X, mine, n, third, audit, targets, partners, waivers, timing} = R, T = mine.t, dir = mine.dir;
-  const modeFor = {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[dir];
-  const head = {contend:`A real contender now, with a lineup that stays strong.`, closing:`Strong this season, but the dynasty lineup ranks ${ordn(mine.rFut)}: the window is now.`,
+  const red = !!M.redraft, modeFor = red ? null : {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[dir];
+  const po = timing.playoffTeams, left = M.left;
+  const headR = {contend:`A top-${third} team this season${po ? ` with ${po} playoff spots` : ''}: add points for the stretch run.`,
+    bubble:`In the middle of the league this season${po ? `, around the playoff line (${po} make it)` : ''}: every added point counts now.`,
+    out:`Bottom third this season${po ? ` (${po} make the playoffs)` : ''}: chase upside on waivers; a steady vet won't change much.`};
+  const head = red ? headR[dir] : {contend:`A real contender now, with a lineup that stays strong.`, closing:`Strong this season, but the dynasty lineup ranks ${ordn(mine.rFut)}: the window is now.`,
     rising:`Not a top team this season, but the dynasty lineup ranks ${ordn(mine.rFut)}${mine.rAll<=third ? ` and total value ${ordn(mine.rAll)}` : ''}: build toward next year.`,
     middle:`Middle of the league now and ahead. The usual fix is to pick a lane: push in with the young core or sell the vets.`,
     retool:`A weak season, but the core ranks ${ordn(mine.rFut)} ahead${mine.rAll<=third ? ` and total value ${ordn(mine.rAll)}` : ''}: a retool, not a teardown.`,
     rebuild:`Bottom third now and ahead: rebuild. Turn players whose value is mostly in the next two seasons into young players and picks.`}[dir];
-  const fact = [`This season ${ordn(mine.rNow)} of ${n}${timing.gp>=1 ? ` (record ${T.w}-${T.l}${T.t?'-'+T.t:''}, ${ordn(mine.rRec)})` : ''}`, `Dynasty lineup ${ordn(mine.rFut)}`, `Total value incl. bench and picks ${ordn(mine.rAll)}`, `Pick capital ${ordn(mine.rPk)}`, `Starters' age ${fmt(mine.age,1)} (${mine.rAge===1?'youngest':ordn(mine.rAge)+' youngest'})`];
+  const fact = red ? [`This season ${ordn(mine.rNow)} of ${n}${timing.gp>=1 ? ` (record ${T.w}-${T.l}${T.t?'-'+T.t:''}, ${ordn(mine.rRec)})` : ''}`, `Lineup for the rest of the season ${ordn(mine.rFut)}`, ...(left!=null ? [`${left} games left`] : [])]
+    : [`This season ${ordn(mine.rNow)} of ${n}${timing.gp>=1 ? ` (record ${T.w}-${T.l}${T.t?'-'+T.t:''}, ${ordn(mine.rRec)})` : ''}`, `Dynasty lineup ${ordn(mine.rFut)}`, `Total value incl. bench and picks ${ordn(mine.rAll)}`, `Pick capital ${ordn(mine.rPk)}`, `Starters' age ${fmt(mine.age,1)} (${mine.rAge===1?'youngest':ordn(mine.rAge)+' youngest'})`];
   // quadrant: this season (x) against the dynasty lineup (y), every team
   const W = 320, H = 220, P = 26, sx = r => P + (n-r)/(Math.max(1,n-1))*(W-2*P), sy = r => P + (r-1)/(Math.max(1,n-1))*(H-2*P);
   const quad = html`<svg viewBox=${`0 0 ${W} ${H}`} class="rq" role="img" aria-label="Every team: strength this season against dynasty lineup">
@@ -2132,49 +2144,52 @@ function Report({teams, me, M, cfg, setCfg, mv, nowV, lg, L, onOpen, go}){
       ${x.i===R.me ? html`<text x=${sx(x.rNow)} y=${sy(x.rFut)-11} text-anchor="middle" class="rqme">You</text>` : null}</g>`)}</svg>`;
   const li = r => html`<button class="lnk nmb" onClick=${()=>onOpen(r)}><${PosTag} p=${r.pos}/> ${r.n}</button>`;
   const tagL = {core:'Core', sell:'Shop', high:'Priced high', hold:'Hold', cut:'Cut'}, groups = ['core','sell','high','hold','cut'].map(k=>[k, audit.filter(a=>a.tag===k).slice(0, k==='cut' ? 4 : 8)]).filter(([,a])=>a.length);
-  const timingNote = timing.locked ? `Trades are locked in this league (deadline week ${timing.deadline}). Line these moves up for when trading reopens after the season.` : null;
+  const timingNote = timing.locked && red ? `Trades are closed for the season (deadline week ${timing.deadline}), and redraft rosters reset after it, so there's nothing to line up: the plan is waivers and your weekly lineup.` : timing.locked ? `Trades are locked in this league (deadline week ${timing.deadline}). Line these moves up for when trading reopens after the season.` : null;
   // the plan: ranked moves
   const plan = [];
-  if((cfg.mode||'neutral')!==modeFor) plan.push(html`<li key="mode"><b>Set your direction to ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[modeFor]}.</b> Every trade tool then values players the way a ${RPT_LAB[dir].toLowerCase()} team should. <button class="lnk" onClick=${()=>setCfg({...cfg, mode:modeFor})}>Set it</button></li>`);
+  if(modeFor && (cfg.mode||'neutral')!==modeFor) plan.push(html`<li key="mode"><b>Set your direction to ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[modeFor]}.</b> Every trade tool then values players the way a ${RPT_LAB[dir].toLowerCase()} team should. <button class="lnk" onClick=${()=>setCfg({...cfg, mode:modeFor})}>Set it</button></li>`);
   const shop = audit.filter(a=>a.tag==='sell').sort((a,b)=>b.r.v-a.r.v)[0];
   if(shop){ const by = R.X.filter(x=>x.i!==R.me && ['contend','closing'].includes(x.dir) && x.pos[shop.r.pos].rk > Math.ceil(n/2)).slice(0,2);
     plan.push(html`<li key="shop"><b>Shop ${shop.r.n}.</b> ${shop.why}${by.length ? ` Best fits: ${by.map(x=>x.t.name+` (${shop.r.pos} starters ${ordn(x.pos[shop.r.pos].rk)})`).join(', ')}.` : ''}</li>`); }
-  if(trades && trades.length){ const x = trades[0]; plan.push(html`<li key="tr"><b>Top trade idea</b> (the first one on the Trades tab): send ${x.give.map(r=>r.n).join(' + ')} to ${teams[x.ti].name} for ${x.get.map(r=>r.n).join(' + ')}. <button class="lnk" onClick=${()=>go('find')}>See all trade ideas</button></li>`); }
-  if(targets.length){ const t0 = targets[0]; plan.push(html`<li key="tg"><b>Target ${t0.r.n}</b> (${t0.x.t.name}, ${RPT_LAB[t0.x.dir].toLowerCase()}): he'd add ${fmt(t0.gain)} value to your ${R.wantNow ? 'lineup this season' : 'dynasty lineup'} at ${t0.r.pos}, your ${ordn(mine.pos[t0.r.pos].rk)}-ranked spot${!R.wantNow && hurtNow(t0.r) ? ', and he\'s hurt, so he isn\'t helping their title run' : !R.wantNow ? ', and they aren\'t starting him' : ''}.</li>`); }
-  if(waivers.length){ const w = waivers[0]; plan.push(html`<li key="wv"><b>Add ${w.add.n}</b>${w.drop ? ` for ${w.drop.n}` : ''}: he'd start for you. <button class="lnk" onClick=${()=>go('fa')}>Waivers</button></li>`); }
+  if(trades && trades.length && !redLock){ const x = trades[0]; plan.push(html`<li key="tr"><b>Top trade idea</b> (the first one on the Trades tab): send ${x.give.map(r=>r.n).join(' + ')} to ${teams[x.ti].name} for ${x.get.map(r=>r.n).join(' + ')}. <button class="lnk" onClick=${()=>go('find')}>See all trade ideas</button></li>`); }
+  if(targets.length && !redLock){ const t0 = targets[0]; plan.push(html`<li key="tg"><b>Target ${t0.r.n}</b> (${t0.x.t.name}, ${RPT_LAB[t0.x.dir].toLowerCase()}): he'd add ${fmt(t0.gain)} value to your ${R.wantNow ? 'lineup this season' : 'dynasty lineup'} at ${t0.r.pos}, your ${ordn(mine.pos[t0.r.pos].rk)}-ranked spot${!R.wantNow && hurtNow(t0.r) ? ', and he\'s hurt, so he isn\'t helping their title run' : !R.wantNow ? ', and they aren\'t starting him' : ''}.</li>`); }
+  (red ? waivers : waivers.slice(0,1)).forEach((w,j)=>plan.push(html`<li key=${'wv'+j}><b>Add ${w.add.n}</b>${w.drop ? ` for ${w.drop.n}` : ''}: he'd start for you. <button class="lnk" onClick=${()=>go('fa')}>Waivers</button></li>`));
+  if(red) plan.push(html`<li key="pk"><b>Check This week → Pickups</b> each week: starters out, big games and jumps in work, with what usually happens next.</li>`);
   return html`<div class="panel"><span class="eyebrow">Team report · ${T.name}</span><h2 style=${{margin:'2px 0 6px'}}>${RPT_LAB[dir]}</h2><p class="sub">${head}</p>
       <ul class="why" style=${{marginTop:8}}>${fact.map(f=>html`<li key=${f}>${f}</li>`)}</ul>
       ${timingNote ? html`<p class="note warnt">${timingNote}</p>` : null}</div>
     <div class="panel"><h2>The plan</h2>${plan.length ? html`<ol class="plan">${plan}</ol>` : html`<p class="note">No clear moves right now: the roster fits its direction.</p>`}</div>
-    ${(()=>{ if(!road || road.rk!==rk) return html`<div class="panel empty"><b>Mapping a trade path…</b><span>Searching the league one trade at a time.</span></div>`;
+    ${redLock ? null : (()=>{ if(!road || road.rk!==rk) return html`<div class="panel empty"><b>Mapping a trade path…</b><span>Searching the league one trade at a time.</span></div>`;
       if(!road.steps.length) return html`<div class="panel"><h2>Road map</h2><p class="note">No chain of trades clearly helps right now${(cfg.mode||'neutral')!==modeFor ? ': try setting your direction first' : ''}.</p></div>`;
       const S0 = road.start, E = road.end, ph = i => timing.locked ? (i<2 ? 'When trading reopens after the season' : 'Before your rookie draft') : (i<2 ? 'Now' : timing.deadline && timing.wk < timing.deadline ? 'Before the deadline (week '+timing.deadline+')' : 'Next');
       const nm = xs => xs.map(r=>r.n).join(' + '), dlt = (a,b) => a===b ? ordn(b) : html`${ordn(a)} → <b>${ordn(b)}</b>`;
       return html`<div class="panel"><h2>Road map</h2><p class="sub">A path of trades, each one built on the roster the step before leaves you. If a manager says no, try a backup; the later steps still mostly hold, since they use different players.</p>
-        <div class="kv3"><div><span>Dynasty lineup</span><b class="mono">${dlt(S0.fut, E.fut)}</b></div><div><span>Total value</span><b class="mono">${dlt(S0.all, E.all)}</b></div>${timing.locked ? html`<div><span>Trades</span><b class="mono">${road.steps.length}</b></div>` : html`<div><span>This season</span><b class="mono">${dlt(S0.now, E.now)}</b></div>`}</div>
+        ${red ? html`<div class="kv3"><div><span>Lineup, rest of season</span><b class="mono">${dlt(S0.fut, E.fut)}</b></div><div><span>Trades</span><b class="mono">${road.steps.length}</b></div></div>` : html`<div class="kv3"><div><span>Dynasty lineup</span><b class="mono">${dlt(S0.fut, E.fut)}</b></div><div><span>Total value</span><b class="mono">${dlt(S0.all, E.all)}</b></div>${timing.locked ? html`<div><span>Trades</span><b class="mono">${road.steps.length}</b></div>` : html`<div><span>This season</span><b class="mono">${dlt(S0.now, E.now)}</b></div>`}</div>`}
         <ol class="road">${road.steps.map((st,i)=>{ const x = st.x, prev = i ? road.steps[i-1].after : S0, ch = POS.filter(q=>st.after.pos[q]!==prev.pos[q]).map(q=>`${q} ${ordn(prev.pos[q])} → ${ordn(st.after.pos[q])}`);
           return html`<li key=${i}><span class="eyebrow">Step ${i+1} · ${ph(i)}</span>
             <div><b>With ${st.partner}</b> <span class=${'tag lk '+st.likely.replace(' ','').toLowerCase()}>${st.likely}</span></div>
             <div class="note" style=${{margin:'2px 0'}}>Send ${nm(x.give)} · Get ${nm(x.get)}</div>
-            <div class="note" style=${{margin:'2px 0'}}>Value ${x.myGain>=0?'+':''}${fmt(x.myGain)}${ch.length ? ' · '+ch.join(', ') : ''} · dynasty lineup ${ordn(st.after.fut)}</div>
+            <div class="note" style=${{margin:'2px 0'}}>Value ${x.myGain>=0?'+':''}${fmt(x.myGain)}${ch.length ? ' · '+ch.join(', ') : ''} · ${red ? 'lineup' : 'dynasty lineup'} ${ordn(st.after.fut)}</div>
             ${st.alts.length ? html`<div class="note" style=${{margin:'2px 0'}}>If they say no: ${st.alts.map((y,j)=>`${st.altL[j].name} (send ${nm(y.give)}, get ${nm(y.get)}; ${st.altL[j].likely.toLowerCase()})`).join(' · or ')}</div>` : null}</li>`; })}</ol>
-        <p class="note">How likely is a rule of thumb, not a tested number: whether he wins the deal at market prices, whether it fits his team's direction, and whether he trades at all. Each step uses your direction (${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[cfg.mode||'neutral']}).</p></div>`; })()}
-    <div class="panel"><h2>Where every team stands</h2><p class="sub">Across: this season (right = better). Up: the dynasty lineup (top = better).</p>${quad}
+        <p class="note">How likely is a rule of thumb, not a tested number: whether he wins the deal at market prices, whether it fits his team's direction, and whether he trades at all.${red ? ' Values are rest-of-season points above a replacement starter.' : ` Each step uses your direction (${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[cfg.mode||'neutral']}).`}</p></div>`; })()}
+    ${red ? html`<div class="panel"><h2>Where every team stands</h2><p class="sub">This season: record and points so far, plus each lineup's rest-of-season value.</p>
+      <div class="tscroll"><table class="cmp"><thead><tr><th>Team</th><th>Now</th><th>Record</th><th>Lineup ahead</th><th>Read</th></tr></thead><tbody>
+        ${X.slice().sort((a,b)=>a.rNow-b.rNow).map(x=>html`<tr key=${x.t.rid} class=${x.i===R.me?'me':''}><td class="nm">${x.t.name}</td><td>${ordn(x.rNow)}</td><td>${x.t.w}-${x.t.l}${x.t.t?'-'+x.t.t:''}</td><td>${ordn(x.rFut)}</td><td>${RPT_LAB[x.dir]}</td></tr>`)}</tbody></table></div></div>` : html`<div class="panel"><h2>Where every team stands</h2><p class="sub">Across: this season (right = better). Up: the dynasty lineup (top = better).</p>${quad}
       <div class="tscroll"><table class="cmp"><thead><tr><th>Team</th><th>Now</th><th>Ahead</th><th>Picks</th><th>Direction</th></tr></thead><tbody>
-        ${X.slice().sort((a,b)=>a.rNow-b.rNow).map(x=>html`<tr key=${x.t.rid} class=${x.i===R.me?'me':''}><td class="nm">${x.t.name}</td><td>${ordn(x.rNow)}</td><td>${ordn(x.rFut)}</td><td>${ordn(x.rPk)}</td><td>${RPT_LAB[x.dir]}</td></tr>`)}</tbody></table></div></div>
-    <div class="panel"><h2>Position grades</h2><p class="sub">Your starters at each position against the league's, on dynasty values. Backups = playable depth.</p>
-      <div class="tscroll"><table class="cmp"><thead><tr><th>Pos</th><th>Grade</th><th>Rank</th><th>This season</th><th>Backups</th><th>Age</th></tr></thead><tbody>
-        ${POS.filter(q=>(q==='QB'?cfg.qb+cfg.sf:q==='TE'?cfg.te:1)>0).map(q=>{ const p = mine.pos[q]; return html`<tr key=${q}><td><span class=${'pos '+q}>${q}</span></td><td><b class=${'grd g'+p.g}>${p.g}</b></td><td>${ordn(p.rk)}</td><td>${ordn(p.rkNow)}</td><td>${p.deep}</td><td>${p.age ? fmt(p.age,1) : '–'}</td></tr>`; })}</tbody></table></div>
+        ${X.slice().sort((a,b)=>a.rNow-b.rNow).map(x=>html`<tr key=${x.t.rid} class=${x.i===R.me?'me':''}><td class="nm">${x.t.name}</td><td>${ordn(x.rNow)}</td><td>${ordn(x.rFut)}</td><td>${ordn(x.rPk)}</td><td>${RPT_LAB[x.dir]}</td></tr>`)}</tbody></table></div></div>`}
+    <div class="panel"><h2>Position grades</h2><p class="sub">Your starters at each position against the league's, on ${red ? 'rest-of-season' : 'dynasty'} values. Backups = playable depth.</p>
+      <div class="tscroll"><table class="cmp"><thead><tr><th>Pos</th><th>Grade</th><th>Rank</th>${red ? null : html`<th>This season</th>`}<th>Backups</th>${red ? null : html`<th>Age</th>`}</tr></thead><tbody>
+        ${POS.filter(q=>(q==='QB'?cfg.qb+cfg.sf:q==='TE'?cfg.te:1)>0).map(q=>{ const p = mine.pos[q]; return html`<tr key=${q}><td><span class=${'pos '+q}>${q}</span></td><td><b class=${'grd g'+p.g}>${p.g}</b></td><td>${ordn(p.rk)}</td>${red ? null : html`<td>${ordn(p.rkNow)}</td>`}<td>${p.deep}</td>${red ? null : html`<td>${p.age ? fmt(p.age,1) : '–'}</td>`}</tr>`; })}</tbody></table></div>
       <p class="note">${R.myNeed.length ? 'Needs: '+R.myNeed.join(', ')+'. ' : 'No position in the bottom half. '}${POS.filter(q=>mine.pos[q].surplus).length ? 'Spare: '+POS.filter(q=>mine.pos[q].surplus).join(', ')+' (trade from here).' : ''}</p></div>
     <div class="panel"><h2>Roster audit</h2>${groups.length ? groups.map(([k,a])=>html`<div key=${k} style=${{marginTop:8}}><h3>${tagL[k]} <span class="note">${{core:'build around them', sell:'worth more to someone else', high:'listen to offers, sell only for the right return', hold:'the market undervalues them', cut:'free agents are better'}[k]}</span></h3>
         <ul class="why">${a.map(x=>html`<li key=${x.r.k}>${li(x.r)} <span class="mono">${fmtV(x.r.v)}</span>${k!=='core' ? html`<div class="note" style=${{margin:'2px 0 0'}}>${x.why}</div>` : null}</li>`)}</ul></div>`) : html`<p class="note">Nothing stands out.</p>`}</div>
-    ${targets.length ? html`<div class="panel"><h2>Targets</h2><p class="sub">${R.wantNow ? 'Players who\'d start for you now at a weak spot, on rebuilding teams that don\'t need this season\'s points.' : 'Young players at your weak spots that contending teams aren\'t starting: they want points now, you want the future.'} Never ones the board thinks the market overrates.</p>
+    ${targets.length && !redLock ? html`<div class="panel"><h2>Targets</h2><p class="sub">${red ? 'Players who\'d start for you at a weak spot, on teams falling out of the race.' : R.wantNow ? 'Players who\'d start for you now at a weak spot, on rebuilding teams that don\'t need this season\'s points.' : 'Young players at your weak spots that contending teams aren\'t starting: they want points now, you want the future.'} Never ones the board thinks the market overrates.</p>
       <ul class="why">${targets.map(t=>html`<li key=${t.r.k}>${li(t.r)} <span class="note">${t.x.t.name} · ${RPT_LAB[t.x.dir]}${!R.wantNow ? (hurtNow(t.r) ? ' · hurt right now' : ' · on their bench') : ''} · adds ${fmt(t.gain)} value${mv ? ` · ${mv.label} price ${t.cheap>=1.1 ? 'below' : t.cheap<=0.9 ? 'above' : 'about'} the board's` : ''}</span></li>`)}</ul></div>` : null}
-    <div class="panel"><h2>Trade partners</h2><p class="sub">Teams whose needs and spare parts fit yours, heading the other way, and who trade.</p>
+    ${redLock ? null : html`<div class="panel"><h2>Trade partners</h2><p class="sub">Teams whose needs and spare parts fit yours, ${red ? 'out of the race or on the bubble' : 'heading the other way'}, and who trade.</p>
       <ul class="why">${partners.map(p=>html`<li key=${p.x.t.rid}><b>${p.x.t.name}</b> <span class="note">${RPT_LAB[p.x.dir]}${p.trades ? ` · ${p.trades} trade${p.trades>1?'s':''} since last season` : ' · no trades since last season'}</span>
-        <div class="note" style=${{margin:'2px 0 0'}}>${[p.give.length ? `They have spare ${p.give.join(', ')} (you need)` : null, p.get.length ? `they need ${p.get.join(', ')} (you have spare)` : null, p.opp ? (R.wantNow ? 'they\'re selling' : 'they\'re buying') : null].filter(Boolean).join('; ') || 'Some fit'}.</div></li>`)}</ul>
-      ${lg && lg.m ? html`<p class="note">Your league pays ${LG_CLS.filter(c=>Math.abs(lg.m[c]-1)>=0.08).map(c=>`${fmt(Math.abs(lg.m[c]-1)*100,0)}% ${lg.m[c]>1?'more':'less'} for ${c==='PK'?'picks':c+'s'}`).join(', ') || 'about public prices'}: sell what it overpays for, buy what it underpays.</p>` : null}</div>
-    <details class="panel note"><summary><b>How this is built</b></summary><p class="sub" style=${{marginTop:8}}>This season: record and points for (weighted up as the season goes) plus this season's lineup on the redraft board. Ahead: your best starting lineup on dynasty values. On 2020-23 boards (random 10-team leagues, judged on real lineups the next three seasons), dynasty value ranked future lineups as well as anything tested; splitting it by season or adding extra age penalties did worse, so the report doesn't guess a year-by-year path. Directions: top third now = Contender (or Win now if the lineup ahead is bottom half); bottom third = Rebuild (or Retool if the lineup ahead or total value is strong); in between = Rising or Stuck in the middle. Priced high = the board is well below the experts (the Buy/Sell calls and their tested hit rates). That alone means listen to offers; a player goes on the Shop list only with a second reason: he isn't starting for you, you're deep at his position, or you're rebuilding and most of his value is in the next two seasons. Hold = a veteran RB/WR the board is well above the market on. The plan's trade idea is the Trades tab's first one, with the same team direction. Grades: A top fifth of the league to F bottom fifth.</p></details>`;
+        <div class="note" style=${{margin:'2px 0 0'}}>${[p.give.length ? `They have spare ${p.give.join(', ')} (you need)` : null, p.get.length ? `they need ${p.get.join(', ')} (you have spare)` : null, p.opp ? (red ? (p.x.dir==='out' ? 'they\'re falling out of the race' : 'they\'re on the bubble') : R.wantNow ? 'they\'re selling' : 'they\'re buying') : null].filter(Boolean).join('; ') || 'Some fit'}.</div></li>`)}</ul>
+      ${lg && lg.m ? html`<p class="note">Your league pays ${LG_CLS.filter(c=>Math.abs(lg.m[c]-1)>=0.08).map(c=>`${fmt(Math.abs(lg.m[c]-1)*100,0)}% ${lg.m[c]>1?'more':'less'} for ${c==='PK'?'picks':c+'s'}`).join(', ') || 'about public prices'}: sell what it overpays for, buy what it underpays.</p>` : null}</div>`}
+    ${red ? html`<details class="panel note"><summary><b>How this is built</b></summary><p class="sub" style=${{marginTop:8}}>Redraft counts this season only. Standing: record and points for (weighted up as the season goes) plus each lineup's rest-of-season value on the redraft board. Top third = Contender, bottom third = Chasing, the rest Middle of the pack. Grades, targets, trades and the road map all use rest-of-season values: points above a replacement starter for the games left. Picks, ages and dynasty values play no part.</p></details>` : html`<details class="panel note"><summary><b>How this is built</b></summary><p class="sub" style=${{marginTop:8}}>This season: record and points for (weighted up as the season goes) plus this season's lineup on the redraft board. Ahead: your best starting lineup on dynasty values. On 2020-23 boards (random 10-team leagues, judged on real lineups the next three seasons), dynasty value ranked future lineups as well as anything tested; splitting it by season or adding extra age penalties did worse, so the report doesn't guess a year-by-year path. Directions: top third now = Contender (or Win now if the lineup ahead is bottom half); bottom third = Rebuild (or Retool if the lineup ahead or total value is strong); in between = Rising or Stuck in the middle. Priced high = the board is well below the experts (the Buy/Sell calls and their tested hit rates). That alone means listen to offers; a player goes on the Shop list only with a second reason: he isn't starting for you, you're deep at his position, or you're rebuilding and most of his value is in the next two seasons. Hold = a veteran RB/WR the board is well above the market on. The plan's trade idea is the Trades tab's first one, with the same team direction. Grades: A top fifth of the league to F bottom fifth.</p></details>`}`;
 }
 
 // ---------- Draft board: redraft or startup, today or pre-season, in your format; linked to a Sleeper draft ----------
