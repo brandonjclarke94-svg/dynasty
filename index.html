@@ -1001,7 +1001,14 @@ function redraftAll(rows, c, S, gS, nowR){
     const g1 = l1 ? l1.g : 0, w2 = l2 ? 0.5*Math.min(l2.g, 6) : 0;
     const vo = volOf(r, S, kV), p1 = l1 ? (vo && VOLB[r.pos] ? (1-VOLB[r.pos])*l1.ppg + VOLB[r.pos]*vo.x : l1.ppg) : 0;
     const tr = r.moved ? MOVE_TRUST : 1;   // new team: his old numbers count a bit less
-    const ppg0 = (tr*g1*p1 + tr*w2*(l2?l2.ppg:0) + 4*R[r.pos]*0.9) / (tr*g1 + tr*w2 + 4), ef = envF(c, r.team, r.pos, true, r, nowR), om = outMult(r.out, true)*ef, ppg = ppg0*om;
+    // QBs: how hard a small sample is pulled toward a typical QB. Backtest (2015-25, 12-team 1QB, cut at weeks 6/9/12, judged on
+    // per-game scoring later that season, Dec 9 2026): a backup's later games averaged 0.75x replacement and his numbers so
+    // far needed ~12 games of that pull (error 37.3 -> 31.9); a starter with under 4 games, 6 games toward 0.8x (23.4 -> 21.2).
+    // Backups with 4+ games are left alone: a hurt starter about to return also sits behind his fill-in. Everyone else keeps
+    // 4 games toward 0.9x. (Case Keenum's one start plus a relief appearance read as a QB12.)
+    const qbB = r.pos==='QB' && qbShare[r.k]!=null && qbShare[r.k] < 0.35 && g1 < 4, qbS = r.pos==='QB' && !qbB && g1 < 4;
+    const pw = qbB ? 12 : qbS ? 6 : 4, pt = qbB ? 0.75 : qbS ? 0.8 : 0.9;
+    const ppg0 = (tr*g1*p1 + tr*w2*(l2?l2.ppg:0) + pw*R[r.pos]*pt) / (tr*g1 + tr*w2 + pw), ef = envF(c, r.team, r.pos, true, r, nowR), om = outMult(r.out, true)*ef, ppg = ppg0*om;
     const ov = ovrLeft(r.ovr, nowR), miss = Math.max(ov, r.inj ? 0 : expMiss(r.rep)), gl = r.fa && left<17 ? left*0.15 : ov ? Math.max(0, left - ov) : r.inj ? left*0.4 : Math.max(0, left - miss);   // unsigned mid-season: little chance he plays much
     // On a full-season scale: points above replacement per game x 17, times the share of the remaining games he's
     // expected to play. Values stay put from week to week; only injuries, form and role move them.
