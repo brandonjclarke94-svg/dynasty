@@ -1290,7 +1290,8 @@ function proRanks(rk, rows, M){ if(!rk || !rk.rows || !rk.rows.length || !rows.l
   if(inD > inP || inP < 12) return null;   // still last year's class
   const o = {}, byN = Object.fromEntries(rows.map(r=>[normName(r.n), r.n])); rk.rows.forEach((x,i)=>{ const n = byN[normName(x[0])]; if(n && o[n]==null) o[n] = i+1; }); return o; }
 // Past rookie classes: each class's rookie rankings as the board would have had them in late August before its first season
-// (only what was known then, the same 25/75 blend with the experts' rookie ranks used now), next to how the class has
+// (only what was known then, the same 25/75 blend with the experts' ranks used now: their rookie rankings, and in superflex
+// half their superflex dynasty order; receivers and tight ends moved down the depth chart), next to how the class has
 // actually finished. Built offline from the backtest data (rookie_hist.json); refreshed each offseason.
 function PastRookies({H, sf}){
   const ys = H && H.classes ? Object.keys(H.classes).sort().reverse() : [];
