@@ -728,7 +728,9 @@ function compLib(lib){ if(!lib || !lib.rows) return null; if(lib._pools) return 
 // features in the library's terms: reference scoring, production as points per game above that season's reference replacement
 function compFeats(rows, S, gS){ const RC = {...DEF, ...REF}, Rr = {};
   [S, S-1, S-2].forEach(y=>{ const c=[]; rows.forEach(r=>{ const l=seasonPts(r.p.s&&r.p.s[y], r.pos, RC); if(l && l.g>=4) c.push({pos:r.pos, ppg:l.ppg}); }); Rr[y] = c.length>40 ? replacement(c, RC).R : null; });
-  const fn = r => { const f = y => { const l = seasonPts(r.p.s&&r.p.s[y], r.pos, RC); return l && Rr[y] ? {g:l.gn||l.g, x:l.ppg - Rr[y][r.pos]} : {g:0, x:null}; };
+  // per game here counts every game he appeared in as a full game, the way the lookalike library was built (Dec 9 2026 fix:
+  // a QB's 21%-of-snaps cameo with a TD read as 23.6 points a game, so the lookalikes saw a top-10 QB in DJ Uiagalelei)
+  const fn = r => { const f = y => { const l = seasonPts(r.p.s&&r.p.s[y], r.pos, RC); return l && Rr[y] ? {g:l.gn||l.g, x:l.pts/Math.max(1, l.gn||l.g) - Rr[y][r.pos]} : {g:0, x:null}; };
     const a=f(S), b=f(S-1), c=f(S-2); let car=0; Object.keys(r.p.s||{}).forEach(y=>{ const z=r.p.s[y]; if(+y<=S && z) car += +z[0]||0; });
     const w=[[a,2],[b,1],[c,0.5]].filter(([z])=>z.x!=null), den=w.reduce((s,[z,k])=>s+z.g*k,0);
     // 'last season' for a season still short of games: blended with the one before, so two games can't stand in for a year
