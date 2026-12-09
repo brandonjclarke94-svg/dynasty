@@ -1293,12 +1293,15 @@ function proRanks(rk, rows, M){ if(!rk || !rk.rows || !rk.rows.length || !rows.l
 // (only what was known then, the same 25/75 blend with the experts' ranks used now: their rookie rankings, and in superflex
 // half their superflex dynasty order; receivers and tight ends moved down the depth chart), next to how the class has
 // actually finished. Built offline from the backtest data (rookie_hist.json); refreshed each offseason.
-function PastRookies({H, sf}){
+function PastRookies({H, sf, cfg}){
+  // the league's nearest built format: superflex/1QB, TE premium 0/0.5/1, PPR 1/0.5
+  const tq = cfg ? [0,0.5,1].reduce((a,b)=>Math.abs(b-(+cfg.tep||0))<Math.abs(a-(+cfg.tep||0))?b:a) : 0, pq = cfg && (+cfg.ppr||0) < 0.75 ? 0.5 : 1;
+  const fk = (sf ? 'sf' : 'oneqb')+'|'+tq+'|'+pq, FK = C0 => C0[fk] || C0[sf ? 'sf' : 'oneqb'] || C0.sf;
   const ys = H && H.classes ? Object.keys(H.classes).sort().reverse() : [];
   const [y, setY] = useState(ys[0]||null), [all, setAll] = useState(false);
   if(!ys.length) return null;
-  const C = H.classes[y] || H.classes[ys[0]], F = C[sf ? 'sf' : 'oneqb'] || C.sf, rows = all ? F.rows : F.rows.slice(0, 24);
-  const avg = k => ys.reduce((a,yy)=>a+((H.classes[yy][sf?'sf':'oneqb']||H.classes[yy].sf).sp[k]),0)/ys.length;
+  const C = H.classes[y] || H.classes[ys[0]], F = FK(C), rows = all ? F.rows : F.rows.slice(0, 24);
+  const avg = k => ys.reduce((a,yy)=>a+FK(H.classes[yy]).sp[k],0)/ys.length;
   const miss = r => r.f - r.o, col = d => d <= -8 ? 'var(--good)' : d >= 8 ? 'var(--bad,#d9534f)' : 'var(--muted)';
   // head to head with the experts: a rookie counts when the two ranks differ by 2+ spots and one landed 3+ spots closer
   // to where he actually finished
@@ -1314,7 +1317,7 @@ function PastRookies({H, sf}){
   const stakeFn = rs => { const L = rs.map(r=>r.p).sort((a,b)=>b-a); return r => Math.max(L[Math.min(r.o, r.e)-1]||0, r.p, 1); };
   const wsum = (x, st) => ({w:x.w.reduce((a,r)=>a+st(r),0), l:x.l.reduce((a,r)=>a+st(r),0)});
   const HH = h2h(F.rows, F.n), HW = wsum(HH, stakeFn(F.rows));
-  const tot = ys.reduce((a,yy)=>{ const G = (H.classes[yy][sf?'sf':'oneqb'])||H.classes[yy].sf, x = h2h(G.rows, G.n), v = wsum(x, stakeFn(G.rows)); return {w:a.w+x.w.length, l:a.l+x.l.length, vw:a.vw+v.w, vl:a.vl+v.l}; }, {w:0, l:0, vw:0, vl:0});
+  const tot = ys.reduce((a,yy)=>{ const G = FK(H.classes[yy]), x = h2h(G.rows, G.n), v = wsum(x, stakeFn(G.rows)); return {w:a.w+x.w.length, l:a.l+x.l.length, vw:a.vw+v.w, vl:a.vl+v.l}; }, {w:0, l:0, vw:0, vl:0});
   const pctV = (w, l) => w+l>0 ? Math.round(100*w/(w+l))+'%' : '–';
   const hhList = (xs, good) => xs.length ? html`<ul class="why">${xs.slice(0,6).map(r=>html`<li key=${r.n}><${PosTag} p=${r.pos}/> <b>${r.n}</b> <span class="note">ours ${r.o} · experts ${r.e} · finished ${r.f}: ${good ? 'we were' : 'the experts were'} ${r.d} spots closer</span></li>`)}</ul>` : html`<p class="note">None.</p>`;
   return html`<div class="panel"><h2>Past rookie classes</h2><p class="sub">What the rookie rankings would have been in late August before each class's first season, using only what was known then, and how each class has actually finished.</p>
@@ -1330,13 +1333,13 @@ function PastRookies({H, sf}){
       ${rows.map(r=>html`<tr key=${r.n}><td class="mono">${r.o}</td><td class="nm"><${PosTag} p=${r.pos}/> ${r.n}<small class="fasub">${r.g} games · ${r.p} pts above replacement</small></td><td>${r.dp||'–'}</td><td>${r.e}</td><td class="mono" style=${{color:col(miss(r)), fontWeight:700}}>${r.f}</td></tr>`)}
     </tbody></table></div>
     ${F.rows.length > 24 ? html`<button class="lnk" onClick=${()=>setAll(!all)}>${all ? 'Show top 24' : `Show all ${F.rows.length}`}</button>` : null}
-    <p class="note">Finish = rank in the class by points above replacement over every season since, through this season so far (green: finished 8+ spots better than our rank; red: 8+ worse). Experts = FantasyPros rookie consensus that week${sf ? ' (in superflex, their superflex dynasty order, rookies only)' : ''}. Rookies the experts ranked who were drafted; 12-team ${sf ? 'superflex' : '1QB'} PPR. Since Dec 7 2026 rookies who haven't played yet lean 75% on the experts: this table shows that method on every class.</p></div>`; }
+    <p class="note">Finish = rank in the class by points above replacement over every season since, through this season so far (green: finished 8+ spots better than our rank; red: 8+ worse). Experts = FantasyPros rookie consensus that week${sf ? ' (in superflex, their superflex dynasty order, rookies only)' : ''}. Rookies the experts ranked who were drafted; 12-team ${sf ? 'superflex' : '1QB'}, ${pq===1 ? 'PPR' : 'half PPR'}${tq ? `, TE premium +${tq}` : ''}${H.classes[y][fk] ? ' (the nearest built format to your league)' : ''}. Since Dec 7 2026 rookies who haven't played yet lean 75% on the experts: this table shows that method on every class.</p></div>`; }
 function Picks({M, classes, canEdit, onClass, pro, needPro, rh, colp}){
   useEffect(()=>{ needPro && needPro(); }, []);
   const [openPro, setOpenPro] = useState(null);
   const [sub, setSub] = useState(()=>lsGet('dvb.pickTab', 'picks')); const pickSub = v => { setSub(v); lsSet('dvb.pickTab', v); };
   const subBar = html`<div class="moreseg" style=${{margin:'4px 0 10px'}}><${Seg} label="Picks view" value=${sub} onChange=${pickSub} opts=${[['picks','Pick values'],['pro','Rookie rankings'],['past','Past classes']]}/></div>`;
-  if(sub==='past') return html`${subBar}${rh ? html`<${PastRookies} H=${rh} sf=${M.cfg.sf || M.cfg.qb>=2}/>` : html`<div class="panel empty"><b>Past classes not loaded yet</b><span>They arrive with the next data refresh.</span></div>`}`;
+  if(sub==='past') return html`${subBar}${rh ? html`<${PastRookies} H=${rh} sf=${M.cfg.sf || M.cfg.qb>=2} cfg=${M.cfg}/>` : html`<div class="panel empty"><b>Past classes not loaded yet</b><span>They arrive with the next data refresh.</span></div>`}`;
   const P = M.picks || [];
   if(!P.length) return html`<div class="panel empty"><b>No pick values yet</b><span>Pick values come from the last two rookie classes, which haven't loaded.</span></div>`;
   const top = M.rows[0].v, Y = P[0].yr;
