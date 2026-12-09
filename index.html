@@ -1307,14 +1307,22 @@ function PastRookies({H, sf}){
   const h2h = (rs, n) => { const w = [], l = [], z = rs.find(r=>r.p===0), zs = z ? 2*z.f - n : Infinity;
     rs.forEach(r=>{ if(Math.abs(r.o-r.e) < 2) return; if(r.p===0 && Math.min(r.o, r.e) >= zs) return; const d = Math.abs(r.e-r.f) - Math.abs(r.o-r.f);
     if(d >= 3) w.push({...r, d}); else if(d <= -3) l.push({...r, d:-d}); }); w.sort((a,b)=>b.d-a.d); l.sort((a,b)=>b.d-a.d); return {w, l}; };
-  const HH = h2h(F.rows, F.n), tot = ys.reduce((a,yy)=>{ const G = (H.classes[yy][sf?'sf':'oneqb'])||H.classes[yy].sf, x = h2h(G.rows, G.n); return {w:a.w+x.w.length, l:a.l+x.l.length}; }, {w:0, l:0});
+  // Value at stake (Dec 9 2026): each counted rookie weighs the larger of what his spot in the rankings cost (the points above
+  // replacement the class's finisher at the higher of our and the experts' ranks turned into: ranking a player 3rd means
+  // spending the third pick) and what he turned into himself. Early picks count heavily either way; a late-round hit counts
+  // heavily for whoever had him higher; two late-round busts barely count.
+  const stakeFn = rs => { const L = rs.map(r=>r.p).sort((a,b)=>b-a); return r => Math.max(L[Math.min(r.o, r.e)-1]||0, r.p, 1); };
+  const wsum = (x, st) => ({w:x.w.reduce((a,r)=>a+st(r),0), l:x.l.reduce((a,r)=>a+st(r),0)});
+  const HH = h2h(F.rows, F.n), HW = wsum(HH, stakeFn(F.rows));
+  const tot = ys.reduce((a,yy)=>{ const G = (H.classes[yy][sf?'sf':'oneqb'])||H.classes[yy].sf, x = h2h(G.rows, G.n), v = wsum(x, stakeFn(G.rows)); return {w:a.w+x.w.length, l:a.l+x.l.length, vw:a.vw+v.w, vl:a.vl+v.l}; }, {w:0, l:0, vw:0, vl:0});
+  const pctV = (w, l) => w+l>0 ? Math.round(100*w/(w+l))+'%' : '–';
   const hhList = (xs, good) => xs.length ? html`<ul class="why">${xs.slice(0,6).map(r=>html`<li key=${r.n}><${PosTag} p=${r.pos}/> <b>${r.n}</b> <span class="note">ours ${r.o} · experts ${r.e} · finished ${r.f}: ${good ? 'we were' : 'the experts were'} ${r.d} spots closer</span></li>`)}</ul>` : html`<p class="note">None.</p>`;
   return html`<div class="panel"><h2>Past rookie classes</h2><p class="sub">What the rookie rankings would have been in late August before each class's first season, using only what was known then, and how each class has actually finished.</p>
     <div class="moreseg" style=${{margin:'8px 0'}}><${Seg} label="Class" value=${y} onChange=${setY} opts=${ys.map(x=>[x, x])}/></div>
     <div class="kv3"><div><span>Our ranking</span><b class="mono">${F.sp.ours.toFixed(2)}</b></div><div><span>Experts</span><b class="mono">${F.sp.experts.toFixed(2)}</b></div><div><span>Draft slot only</span><b class="mono">${F.sp.board.toFixed(2)}</b></div></div>
     <p class="note">How well each order matched the finish (1.00 = perfect). All ${ys.length} classes: ours ${avg('ours').toFixed(2)}, experts ${avg('experts').toFixed(2)}, draft slot only ${avg('board').toFixed(2)}.${y==ys[0] ? ' This class has played one partial season: early days.' : ''}</p>
-    <h3 style=${{marginTop:12}}>Head to head with the experts, ${y}: ${HH.w.length} won, ${HH.l.length} lost</h3>
-    <p class="note">Rookies where our rank and the experts' differ by 2+ spots, and one landed 3+ spots closer to his finish (rookies with no points yet, ranked low by both, aren't counted). All ${ys.length} classes: ${tot.w} won, ${tot.l} lost.</p>
+    <h3 style=${{marginTop:12}}>Head to head with the experts, ${y}: ${HH.w.length} won, ${HH.l.length} lost · ${pctV(HW.w, HW.l)} of the value at stake</h3>
+    <p class="note">Rookies where our rank and the experts' differ by 2+ spots, and one landed 3+ spots closer to his finish (rookies with no points yet, ranked low by both, aren't counted). Value at stake: each counts by the larger of what his ranking would have cost (the value the class's finisher at the higher of the two ranks turned into) and what he turned into himself, so early picks and late-round hits count most, and late-round busts barely. All ${ys.length} classes: ${tot.w} won, ${tot.l} lost · ${pctV(tot.vw, tot.vl)} of the value at stake.</p>
     <div style=${{marginTop:6}}><b style=${{color:'var(--good)'}}>Won</b>${hhList(HH.w, true)}</div>
     <div style=${{marginTop:6}}><b style=${{color:'var(--bad,#d9534f)'}}>Lost</b>${hhList(HH.l, false)}</div>
     <h3 style=${{marginTop:12}}>The full class</h3>
@@ -1322,7 +1330,7 @@ function PastRookies({H, sf}){
       ${rows.map(r=>html`<tr key=${r.n}><td class="mono">${r.o}</td><td class="nm"><${PosTag} p=${r.pos}/> ${r.n}<small class="fasub">${r.g} games · ${r.p} pts above replacement</small></td><td>${r.dp||'–'}</td><td>${r.e}</td><td class="mono" style=${{color:col(miss(r)), fontWeight:700}}>${r.f}</td></tr>`)}
     </tbody></table></div>
     ${F.rows.length > 24 ? html`<button class="lnk" onClick=${()=>setAll(!all)}>${all ? 'Show top 24' : `Show all ${F.rows.length}`}</button>` : null}
-    <p class="note">Finish = rank in the class by points above replacement over every season since, through this season so far (green: finished 8+ spots better than our rank; red: 8+ worse). Experts = FantasyPros rookie consensus that week. Rookies the experts ranked who were drafted; 12-team ${sf ? 'superflex' : '1QB'} PPR. Since Dec 7 2026 rookies who haven't played yet lean 75% on the experts: this table shows that method on every class.</p></div>`; }
+    <p class="note">Finish = rank in the class by points above replacement over every season since, through this season so far (green: finished 8+ spots better than our rank; red: 8+ worse). Experts = FantasyPros rookie consensus that week${sf ? ' (in superflex, their superflex dynasty order, rookies only)' : ''}. Rookies the experts ranked who were drafted; 12-team ${sf ? 'superflex' : '1QB'} PPR. Since Dec 7 2026 rookies who haven't played yet lean 75% on the experts: this table shows that method on every class.</p></div>`; }
 function Picks({M, classes, canEdit, onClass, pro, needPro, rh, colp}){
   useEffect(()=>{ needPro && needPro(); }, []);
   const [openPro, setOpenPro] = useState(null);
