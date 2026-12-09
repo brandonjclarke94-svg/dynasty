@@ -25,7 +25,7 @@ if page != '-':
   open(os.path.join(site, 'index.html'), 'w', encoding='utf-8').write(html)
   open(os.path.join(site, '.page_hash'), 'w').write(hashlib.sha256(body.encode()).hexdigest())
 data = {}
-for k in ['QB', 'RB', 'WR', 'TE', 'meta', 'adj', 'defaults', 'classes', 'injuries', 'outlook', 'ecr0', 'slmap', 'prospects', 'sched', 'week', 'rk', 'rkhist', 'colprof']:
+for k in ['QB', 'RB', 'WR', 'TE', 'meta', 'adj', 'defaults', 'classes', 'injuries', 'outlook', 'ecr0', 'slmap', 'prospects', 'sched', 'week', 'rk', 'rkhist', 'colprof', 'dc']:
     p = os.path.join(dbdir, k + '.json')
     if os.path.exists(p):
         j = json.load(open(p, encoding='utf-8')); data[k] = j.get('data', j) if isinstance(j, dict) and 'data' in j and 'id' in j else j
@@ -35,7 +35,7 @@ sp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools', 'db_sync.
 if os.path.exists(sp):
     for line in open(sp):
         f = line.split()
-        if len(f) == 2 and f[1] in ('prospects', 'rk', 'rkhist', 'colprof') and f[1] not in data:
+        if len(f) == 2 and f[1] in ('prospects', 'rk', 'rkhist', 'colprof', 'dc') and f[1] not in data:
             fp = os.path.join(os.path.dirname(sp), '..', f[0])
             if os.path.exists(fp): data[f[1]] = json.load(open(fp, encoding='utf-8'))
 json.dump(data, open(os.path.join(site, 'data.json'), 'w', encoding='utf-8'), separators=(',', ':'))

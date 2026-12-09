@@ -900,9 +900,16 @@ function rankAll(players, cfgIn, now, adj){
     // rookie rankings judged on every season since, 75% beat 50% in 5 of 6 classes (superflex 0.539 vs 0.518 on average;
     // experts alone 0.540, the board's draft-slot view alone 0.456). Before the draft (prospects) 50/50 tested best.
     const ewR = c.ecrwRk!=null ? +c.ecrwRk : 0.75, rook = r => r.dy && !(r.lines||[]).some(l=>l && l.g>0), wOf = r => rook(r) ? Math.max(ew, ewR) : ew;
-    const sc = r => (1-wOf(r))*Math.log(bR.get(r)) + wOf(r)*Math.log(eR.get(r));
+    // Depth chart (Dec 9 2026): a rookie receiver or tight end who hasn't played yet moves down the order for each step he sits
+    // down his team's depth chart (WR: tiers of three; not on the chart = tier 4). Past classes 2021-26, late-August depth
+    // charts, judged on every season since, each class held out in turn: better in 10 of 12 class-and-format tests (0.528 ->
+    // 0.532 on average). Running backs: no gain once the experts' ranks are in (RB2s and RB3s finished in line with the
+    // experts' order), so they're left alone; in-season, a back's own carries and targets already show where he sits.
+    const DCW = {WR:0.2, TE:0.1}, dcT = r => { const x = cfgIn.__dc && cfgIn.__dc[r.k]; return !cfgIn.__dc ? 1 : x && x[1]===r.pos ? Math.min(4, x[2]) : 4; };
+    const dcAdj = r => rook(r) && DCW[r.pos] ? DCW[r.pos]*(dcT(r)-1) : 0;
+    const sc = r => (1-wOf(r))*Math.log(bR.get(r)) + wOf(r)*Math.log(eR.get(r)) + dcAdj(r);
     [...P].sort((a,b)=>sc(a)-sc(b)).forEach((r,i)=>{ const nb = ladder[i], f = r.v>0 ? nb/r.v : 1;
-      r.st = {...r.st, ecrB:{before:r.v, after:nb, bRank:bR.get(r), eRank:eR.get(r), w:wOf(r)}, value:r.st.value*f, yrs:(r.st.yrs||[]).map(y=>({...y, yv:y.yv*f}))}; r.v = nb; r.base *= f; }); });
+      r.st = {...r.st, ecrB:{before:r.v, after:nb, bRank:bR.get(r), eRank:eR.get(r), w:wOf(r), dc:dcAdj(r) ? dcT(r) : null}, value:r.st.value*f, yrs:(r.st.yrs||[]).map(y=>({...y, yv:y.yv*f}))}; r.v = nb; r.base *= f; }); });
   // Market-shaped position ladders (share mktw): see MKT_BASE. The correction is worked out in the experts' own scoring and
   // carried over to yours as a factor per value, so TE premium, PPR and other scoring effects stay the board's.
   // The experts' and FantasyCalc's numbers are for standard scoring (no TE premium, 4-point passing TDs, no first downs).
@@ -1654,7 +1661,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
       ${st.una ? html`<p class="sub" style=${{marginTop:8}}>Not on an NFL roster: −${fmt(100*st.una,0)}%. He could still sign somewhere.</p>` : null}
       ${st.idle ? html`<p class="sub" style=${{marginTop:8}}>Healthy but no games this season: −${fmt(100*st.idle,0)}%.</p>` : null}
       ${st.inj ? html`<p class="sub" style=${{marginTop:8}}>Currently ${r.inj}: value marked down ${fmt(100*st.inj,0)}%.</p>` : null}
-      ${st.ecrB && Math.abs(st.ecrB.after-st.ecrB.before)>0.5 ? html`<p class="sub" style=${{marginTop:8}}>Expert blend (${fmt(100*st.ecrB.w,0)}%): board ${r.pos}${st.ecrB.bRank}, experts ${r.pos}${st.ecrB.eRank} → value ${fmtV(st.ecrB.before)} to ${fmtV(st.ecrB.after)}.</p>` : null}
+      ${st.ecrB && Math.abs(st.ecrB.after-st.ecrB.before)>0.5 ? html`<p class="sub" style=${{marginTop:8}}>Expert blend (${fmt(100*st.ecrB.w,0)}%): board ${r.pos}${st.ecrB.bRank}, experts ${r.pos}${st.ecrB.eRank}${st.ecrB.dc ? `, ${st.ecrB.dc>=4 ? 'not on his team\'s depth chart' : (r.pos==='WR' ? ['','top-3','4th-6th','7th-9th'][st.ecrB.dc]+' receiver' : r.pos+st.ecrB.dc)+' on the depth chart'} (moves him down)` : ''} → value ${fmtV(st.ecrB.before)} to ${fmtV(st.ecrB.after)}.</p>` : null}
       ${st.mkt && Math.abs(st.mkt-1)>0.05 ? html`<p class="sub" style=${{marginTop:8}}>Market shape: ${st.mkt>1 ? '+' : '−'}${fmt(Math.abs(100*(st.mkt-1)),0)}%: the market prices ${r.pos}s at his spot ${st.mkt>1 ? 'higher' : 'lower'} vs other positions than the board does.</p>` : null}
       ${st.cal && Math.abs(st.cal-1)>0.05 ? html`<p class="sub" style=${{marginTop:8}}>Position calibration: ×${fmt(st.cal,2)} (in 2012–21, ${r.pos}s valued like him ${st.cal>1?'produced more':'produced less'} than the raw number said).</p>` : null}
       ${st.lost ? html`<p class="sub" style=${{marginTop:8}}>Lost season: −${fmt(100*st.lost,0)}% (below-starter ${r.pos}s who miss a season often lose their job).</p>` : null}
@@ -2312,7 +2319,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   // the board for this draft type and timing, in your format
   const B = useMemo(()=>{ if(!M || !players.length) return null; const red = k==='redraft', base = {...cfg, league: red ? 'redraft' : 'dynasty'};
     try{
-      if(when==='now'){ if(!!M.redraft===red) return M; return rankAll(players, {...base, __class:(D.classes&&D.classes.years)||{}, __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, idx, base)}, now, (D.adj&&D.adj.rows)||{}); }
+      if(when==='now'){ if(!!M.redraft===red) return M; return rankAll(players, {...base, __class:(D.classes&&D.classes.years)||{}, __dc:(D.dc&&D.dc.rows)||null, __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, idx, base)}, now, (D.adj&&D.adj.rows)||{}); }
       const Sx = M.season, Y = Sx-1, t = Date.UTC(Sx, 8, 1);
       const ps = players.filter(p=>!p.dy || p.dy<=Sx).map(p=>{ const s = {}; Object.keys(p.s||{}).forEach(y=>{ if(+y<=Y) s[y] = p.s[y]; }); return {...p, inj:null, rep:null, ovr:null, moved:null, out:null, rk:false, s30:undefined, comp:null, wk:null, s}; });
       const cx = {__class:(D.classes&&D.classes.years)||{}, __env:null, __comps:D.comps||null}, Bp = rankAll(ps, {...base, ...cx}, t, (D.adj&&D.adj.rows)||{});
@@ -3304,6 +3311,7 @@ function App(){
           ['meta','adj','defaults','classes','injuries','outlook',...POS].forEach(k=>{ o[k] = d[k]||null; o['_'+k] = true; });
           if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects; if(d.rk) o.rk = d.rk; if(d.rkhist) o.rkhist = d.rkhist; if(d.colprof) o.colprof = d.colprof;
           fetch('fc.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.v && alive) setD(o2=>({...o2, fc:f})); }).catch(()=>{});
+          fetch('dc.json', {cache:'no-store'}).then(x=>x.ok?x.json():null).then(f=>{ if(f && f.rows && alive) setD(o2=>({...o2, dc:f})); }).catch(()=>{});
           fetch('trend.json', {cache:'no-store'}).then(x=>x.ok?x.json():null).then(f=>{ if(f && f.add && alive) setD(o2=>({...o2, trend:f})); }).catch(()=>{});
           fetch('trend_hist.json', {cache:'no-store'}).then(x=>x.ok?x.json():null).then(f=>{ if(f && f.days && alive) setD(o2=>({...o2, trendh:f})); }).catch(()=>{});
           fetch('own.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.rows && alive) setD(o2=>({...o2, own:f})); }).catch(()=>{});   // ESPN rostered %, refreshed daily
@@ -3322,6 +3330,7 @@ function App(){
       unsubs.push(db.doc('board/own').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, own:d})); }, ()=>{}));   // ESPN rostered %
       unsubs.push(db.doc('board/fc').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.v) setD(o=>({...o, fc:d})); }, ()=>{}));   // public trade values (FantasyCalc)
       unsubs.push(db.doc('board/prospects').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, prospects:d})); }, ()=>{}));
+      unsubs.push(db.doc('board/dc').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, dc:d})); }, ()=>{}));
       unsubs.push(db.doc('board/trend').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.add) setD(o=>({...o, trend:d})); }, ()=>{}));
       unsubs.push(db.doc('board/trendh').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.days) setD(o=>({...o, trendh:d})); }, ()=>{}));
       unsubs.push(db.doc('board/colprof').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.p) setD(o=>({...o, colprof:d})); }, ()=>{}));
@@ -3356,7 +3365,7 @@ function App(){
   }, [D.QB, D.RB, D.WR, D.TE, D.injuries, D.outlook]);
   const M = useMemo(()=>{
     if(!players.length) return null;
-    const adj = (D.adj&&D.adj.rows)||{}, cls = (D.classes&&D.classes.years)||{}, m = rankAll(players, {...cfg, __class:cls, __ecrAt:(D.meta&&D.meta.ecrAt)||null, __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, slIndex(players, D.slmap), cfg)}, now, adj);
+    const adj = (D.adj&&D.adj.rows)||{}, cls = (D.classes&&D.classes.years)||{}, m = rankAll(players, {...cfg, __class:cls, __dc:(D.dc&&D.dc.rows)||null, __ecrAt:(D.meta&&D.meta.ecrAt)||null, __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, slIndex(players, D.slmap), cfg)}, now, adj);
     const w30 = D.meta && D.meta.w30;
     if(w30){   // the same board as of ~30 days ago: this season's stats through week w30, everyone 30 days younger
       const S = String(m.season), then = now - 30*864e5;
@@ -3370,7 +3379,7 @@ function App(){
       m.w30 = w30;
     }
     return m;
-  }, [players, JSON.stringify(cfg), D.adj, D.meta, D.classes, D.comps, D.fc, D.slmap]);
+  }, [players, JSON.stringify(cfg), D.adj, D.meta, D.classes, D.comps, D.fc, D.slmap, D.dc]);
   // public market (FantasyCalc, real trades) beside each player: his position rank there, its value on this board's scale,
   // and a flag where the two disagree a lot (a second look, never a change to his value)
   const slIdx = useMemo(()=>slIndex(players, D.slmap), [players, D.slmap]);
@@ -3391,7 +3400,7 @@ function App(){
       const yr = 365.25*864e5, sept = y => new Date(y,8,1).getTime();
       const last = players.filter(p=>p.dy===M.season && p.dp).map(p=>({...p, k:'was_'+p.k, s:{}, pro:1, inj:null, ovr:null, rep:null, out:null, comp:null, team:String(Y), dy:Y, ad,
         age:(p.age - ((p.ad||ad) - sept(M.season))/yr) - (sept(Y) - ad)/yr}));   // as a prospect a year on, at the age he was at his own draft
-      const run = rankAll([...players, ...pros, ...last], {...cfg, __class:(D.classes&&D.classes.years)||{}, __comps:D.comps||null, __mktC:M.mktC||null, __noBase:1}, now, (D.adj&&D.adj.rows)||{});
+      const run = rankAll([...players, ...pros, ...last], {...cfg, __class:(D.classes&&D.classes.years)||{}, __dc:(D.dc&&D.dc.rows)||null, __comps:D.comps||null, __mktC:M.mktC||null, __noBase:1}, now, (D.adj&&D.adj.rows)||{});
       const byNow = Object.fromEntries(M.rows.map(r=>[r.k, r.v])), rat = run.rows.filter(r=>byNow[r.k]>50).map(r=>byNow[r.k]/r.v).sort((a,b)=>a-b), f = rat.length ? rat[rat.length>>1] : 1;
       const src = Object.fromEntries(pros.map(p=>[p.k, p])), rows = run.rows.filter(r=>src[r.k]).map(r=>{ const v = r.v*f; return {n:r.n, pos:r.pos, school:src[r.k].school, pick:src[r.k].dp, est:src[r.k].est, ageEst:src[r.k].ageEst, age:src[r.k].age0, rk:src[r.k].rk, v, v0:v}; }).sort((a,b)=>b.v-a.v);
       // Expert rookie ranks, blended 50/50 with the board's order (log ranks), then the class's own values are handed out in
