@@ -1284,6 +1284,11 @@ function Dashboard({M, D, cfg, mine, onOpen, go}){
     </div>`;
 }
 
+// Rookie tight ends in TE-premium leagues (Dec 9 2026): the experts' rookie order ignores TE premium, so with a full point
+// per catch TEs move up the class (log-rank 0.7, about halving their rank). Past classes 2021-26 at +1 TE premium, judged on
+// how much of each class's eventual value the early picks got: better in 2022 (McBride), 2024 (Bowers) and 2025 (Warren,
+// Loveland), worse in 2021 (Pitts), level in 2023, 2026 too early. At +0.5 no gain, so the boost starts above 0.5.
+const teBoost = tep => 0.7*Math.max(0, Math.min(1, ((+tep||0) - 0.5)/0.5));
 function proRanks(rk, rows, M){ if(!rk || !rk.rows || !rk.rows.length || !rows.length) return null;
   const pn = new Set(rows.map(r=>normName(r.n))), drafted = new Set(M.rows.filter(r=>r.dy===M.season).map(r=>normName(r.n)));
   const top = rk.rows.slice(0, 40), inP = top.filter(x=>pn.has(normName(x[0]))).length, inD = top.filter(x=>drafted.has(normName(x[0]))).length;
@@ -3423,7 +3428,8 @@ function App(){
       rows.forEach(r=>{ r.erk = useRk ? useRk[r.n] : r.rk; });
       const wr = rows.filter(r=>r.erk), lad = wr.map(r=>r.v).sort((a,b)=>b-a);
       if(wr.length >= 8){ const bo = {}, eo = {}; wr.slice().sort((a,b)=>b.v-a.v).forEach((r,i)=>bo[r.n]=i+1); wr.slice().sort((a,b)=>a.erk-b.erk).forEach((r,i)=>eo[r.n]=i+1);
-        wr.map(r=>({r, s:0.5*Math.log(bo[r.n]) + 0.5*Math.log(eo[r.n])})).sort((a,b)=>a.s-b.s).forEach((x,i)=>{ x.r.v = lad[i]; }); }
+        const teB = teBoost(M.cfg && M.cfg.tep);
+        wr.map(r=>({r, s:0.5*Math.log(bo[r.n]) + 0.5*Math.log(eo[r.n]) - (r.pos==='TE' ? teB : 0)})).sort((a,b)=>a.s-b.s).forEach((x,i)=>{ x.r.v = lad[i]; }); }
       rows.forEach(r=>{ r.like = M.rows.filter(x=>x.v>r.v).length+1; }); rows.sort((a,b)=>b.v-a.v);
       const lastV = run.rows.filter(r=>r.k.startsWith('was_')).map(r=>r.v*f).sort((a,b)=>b-a), n = Math.min(12, rows.length, lastV.length);
       const ratio = n>=6 ? rows.slice(0,n).reduce((a,r)=>a+r.v,0)/lastV.slice(0,n).reduce((a,v)=>a+v,0) : null;
