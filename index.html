@@ -523,6 +523,12 @@ details.how>summary{cursor:pointer;list-style:none}details.how>summary::after{co
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{font-size:13.75px}
 @media (max-width:759px){body{font-size:13.5px}.mono,.row .rk{letter-spacing:-.01em}}
+/* nothing in a page may push it wider than the screen (a long team name in a menu did, in My League) */
+main.wrap{grid-template-columns:minmax(0,1fr)}
+.subtabs{overflow-x:auto;scrollbar-width:none}.subtabs::-webkit-scrollbar{display:none}.subtabs .seg{flex-wrap:nowrap;width:max-content}
+main.wrap>*,.panel,.panel>*{min-width:0}
+select,.panel select{max-width:100%;text-overflow:ellipsis}
+.slp .sub,.panel .sub{overflow-wrap:anywhere}
 /* iPhone zooms into any text box or menu under 16px when it's tapped, and stays zoomed: keep them at 16px on touch screens */
 @media (pointer:coarse){input,select,textarea,.psearch input,select.sel,.search{font-size:16px!important}}
 td.nm{text-align:left!important;font-family:var(--f-body);color:var(--ink)}
