@@ -531,6 +531,18 @@ select,.panel select{max-width:100%;text-overflow:ellipsis}
 .slp .sub,.panel .sub{overflow-wrap:anywhere}
 /* iPhone zooms into any text box or menu under 16px when it's tapped, and stays zoomed: keep them at 16px on touch screens */
 @media (pointer:coarse){input,select,textarea,.psearch input,select.sel,.search{font-size:16px!important}}
+
+.dgrp{display:grid;gap:8px;margin-top:12px}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:10px}
+.dial{border:1px solid var(--line);background:var(--raised);border-radius:10px;padding:10px 12px;display:grid;gap:6px;min-width:0}
+.dial .dh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.dial .dh span{font-size:13px;font-weight:600;color:var(--ink2)}
+.dial .dh b{font-size:15px;color:var(--ink)}
+.dial .dr{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;gap:8px;align-items:center}
+.dial .db{height:34px;border-radius:9px;border:1px solid var(--line2);background:var(--surface);color:var(--ink);font-size:18px;font-weight:600;line-height:1}
+.dial .db:disabled{opacity:.35}
+.dial input[type=range]{width:100%;accent-color:var(--accent);height:28px;margin:0}
+.dial small{font-size:11.5px;color:var(--faint)}
 td.nm{text-align:left!important;font-family:var(--f-body);color:var(--ink)}
 table:has(td.nm:nth-child(2)) th:nth-child(2){text-align:left}
 .subtabs .seg{background:none;border:0;padding:0;gap:6px}
@@ -717,11 +729,15 @@ const DEPTH = 1.15;   // replacement sits a little below the last starter (bench
 const REF = {teams:12, qb:1, rb:2, wr:3, te:1, flex:1, sf:1, ppr:1, tep:0.5, ptd:4, pyd:25, int:-2, fl:-2, fd:0};
 
 function normName(s){ return String(s||'').toLowerCase().replace(/[.'’]/g,'').replace(/\b(jr|sr|ii|iii|iv|v)\b/g,'').replace(/[^a-z0-9]/g,''); }
+// scoring by type and position (Dec 12 2026, so leagues like UFFA come in exactly: 0.25 a catch, +0.25 for WRs, +1.25 for TEs)
+const nz = (x, d) => x==null || x==='' ? d : +x;
+function recBonus(pos, c, model){ return pos==='TE' ? (c.tep||0) - (model ? TEP0 : 0) : pos==='RB' ? (c.bRB||0) : pos==='WR' ? (c.bWR||0) : 0; }
+function fdBonus(pos, c){ return pos==='QB' ? (c.bfdQB||0) : pos==='RB' ? (c.bfdRB||0) : pos==='WR' ? (c.bfdWR||0) : pos==='TE' ? (c.bfdTE||0) : 0; }
 function unpack(a){ if(!a) return null; const o={}; F.forEach((f,i)=>o[f]=+a[i]||0); return o; }
 function seasonPts(a, pos, c, model){
   const s = unpack(a); if(!s || !s.g) return null;
-  let p = s.py/c.pyd + s.ptd*c.ptd + s.pint*c.int + s.ry*0.1 + s.rtd*6 + s.recy*0.1 + s.rectd*6 + s.fl*c.fl
-        + s.rec*(c.ppr + (pos==='TE' ? c.tep - (model ? TEP0 : 0) : 0));
+  let p = s.py/c.pyd + s.ptd*c.ptd + s.pint*c.int + s.ry*nz(c.rushYd,0.1) + s.rtd*nz(c.rushTd,6) + s.recy*nz(c.recYd,0.1) + s.rectd*nz(c.recTd,6) + s.fl*c.fl
+        + s.car*(c.rushAtt||0) + s.rec*(c.ppr + recBonus(pos, c, model)) + (s.fdP+s.fdR+s.fdU)*fdBonus(pos, c);
   if(c.fd) p += (s.fdR+s.fdU)*c.fd;
   if(c.sack) p += s.sk*c.sack;   // points per sack taken (e.g. UFFA: -0.5)
   if(c.fdRec||c.fdRush||c.fdPass) p += s.fdR*(c.fdRec||0) + s.fdU*(c.fdRush||0) + s.fdP*(c.fdPass||0);   // first downs scored by type (e.g. UFFA: catch 1, run 0.5, pass 0.2)
@@ -1063,7 +1079,7 @@ function rankAll(players, cfgIn, now, adj){
 // experts' part could be backtested (no FantasyCalc history): 2020-23, board on the experts' players 0.640 -> 0.647
 // superflex (experts 0.651) and 0.620 -> 0.633 1QB (experts 0.636) at 75%; 100% added nothing more.
 const BASE_RUN = {key:null};
-const MKT_BASE = {ppr:1, tep:0, ptd:4, pyd:25, int:-2, fl:-2, fd:0, sack:0, fdRec:0, fdRush:0, fdPass:0};
+const MKT_BASE = {ppr:1, tep:0, ptd:4, pyd:25, int:-2, fl:-2, fd:0, sack:0, fdRec:0, fdRush:0, fdPass:0, bRB:0, bWR:0, rushYd:0.1, recYd:0.1, rushTd:6, recTd:6, rushAtt:0, bfdQB:0, bfdRB:0, bfdWR:0, bfdTE:0};
 function fcVariant(c){ const near = (x, xs) => xs.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a); return `${(c.qb>=2||c.sf)?2:1}-${near(c.teams,[10,12,14])}-${near(c.ppr,[0,0.5,1])}`; }
 function slIndex(players, slmap){ const m = {...((slmap&&slmap.m)||{})}; players.forEach(p=>{ if(p.sl) m[p.sl] = p.k; }); return m; }
 // FantasyCalc overall rank of each board player, in the variant nearest this format
@@ -1222,7 +1238,7 @@ function wkProject(p, season, M, upto){   // expected line for his next game, fr
   const e = {}; WK_EFF.forEach(([s, per, K])=>{ const mu = (M[p.pos]||{})[s+'/'+per]||0; e[s] = ((tot[s]||0) + K*mu)/((tot[per]||0) + K); });
   const L = {g:1, att:u.att, car:u.car, tg:u.tg}; WK_EFF.forEach(([s, per])=>{ L[s] = (per==='touch' ? u.car + u.tg*e.rec : L[per])*e[s]; });
   return {L, games:hist.length}; }
-function wkPts(L, pos, c){ return L.py/c.pyd + L.ptd*c.ptd + L.pint*c.int + L.ry*0.1 + L.rtd*6 + L.recy*0.1 + L.rectd*6 + L.fl*c.fl + L.rec*(c.ppr + (pos==='TE' ? c.tep : 0))
+function wkPts(L, pos, c){ return L.py/c.pyd + L.ptd*c.ptd + L.pint*c.int + L.ry*nz(c.rushYd,0.1) + L.rtd*nz(c.rushTd,6) + L.recy*nz(c.recYd,0.1) + L.rectd*nz(c.recTd,6) + L.fl*c.fl + L.car*(c.rushAtt||0) + (L.fdP+L.fdR+L.fdU)*fdBonus(pos, c) + L.rec*(c.ppr + recBonus(pos, c))
   + (c.fd ? (L.fdR + L.fdU)*c.fd : 0) + (c.sack ? L.sk*c.sack : 0) + L.fdR*(c.fdRec||0) + L.fdU*(c.fdRush||0) + L.fdP*(c.fdPass||0); }
 const {useState, useEffect, useMemo, useRef} = React;
 const html = htm.bind(React.createElement);
@@ -1236,8 +1252,8 @@ const seasonNow = () => { const d = new Date(); return d.getUTCMonth() >= 8 ? d.
 function lastDue(now){ const d = new Date(now); for(let i=0;i<8;i++){ const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()-i, 12)); if(x.getUTCDay()===2 && x.getTime()<=now) return x.getTime(); } return now - 7*864e5; }
 function fmtSummary(c){
   const q = c.qb>=2 ? '2QB' : c.sf ? 'Superflex' : '1QB';
-  const r = c.ppr===1 ? 'PPR' : c.ppr===0.5 ? 'Half PPR' : 'Standard';
-  return `${c.teams}-team · ${q} · ${r}${c.tep ? ' · TE +'+c.tep : ''}${c.ptd===6 ? ' · 6pt pass TD' : ''}${c.fd ? ' · first downs '+c.fd : ''}${c.fdRec||c.fdRush ? ' · 1st downs '+(c.fdRec===c.fdRush ? c.fdRec : 'rec '+(c.fdRec||0)+' / rush '+(c.fdRush||0)) : ''}${c.fdPass ? ' · pass 1st down '+c.fdPass : ''}${c.league==='redraft' ? ' · Redraft' : c.mode && c.mode!=='neutral' ? ' · '+MODES[c.mode].label : ''}`;
+  const r = c.ppr===1 ? 'PPR' : c.ppr===0.5 ? 'Half PPR' : !c.ppr ? 'Standard' : c.ppr+' PPR';
+  return `${c.teams}-team · ${q} · ${r}${c.bRB ? ' · RB +'+c.bRB : ''}${c.bWR ? ' · WR +'+c.bWR : ''}${c.tep ? ' · TE +'+c.tep : ''}${c.ptd!==4 && c.ptd ? ' · '+c.ptd+'pt pass TD' : ''}${c.sack ? ' · sack '+c.sack : ''}${c.fd ? ' · first downs '+c.fd : ''}${c.fdRec||c.fdRush ? ' · 1st downs '+(c.fdRec===c.fdRush ? c.fdRec : 'rec '+(c.fdRec||0)+' / rush '+(c.fdRush||0)) : ''}${c.fdPass ? ' · pass 1st down '+c.fdPass : ''}${c.league==='redraft' ? ' · Redraft' : c.mode && c.mode!=='neutral' ? ' · '+MODES[c.mode].label : ''}`;
 }
 
 /* ---------- small pieces ---------- */
@@ -1370,6 +1386,32 @@ function Mini({rows, onOpen, right}){
     <span class="n">${r.rank}</span><span class="nm">${r.n}<small><${PosTag} p=${r.pos} n=${r.prank}/> · ${r.team||'FA'} · ${fmt(r.ageNow,1)}</small></span><span class="v">${right ? right(r) : fmtV(r.v)}</span></button>`)}</div>`;
 }
 // Format, changeable from Home: the settings that move values most, plus saved league profiles and a link to everything.
+// A scoring dial: slide (or tap − / +) in the increments that setting really uses. The board recomputes when you let go.
+function Dial({label, hint, value, min, max, step, onChange, show}){
+  const [t, setT] = useState(null), dp = (String(step).split('.')[1]||'').length;
+  const snap = x => +Math.min(max, Math.max(min, Math.round(x/step)*step)).toFixed(dp), v = t!=null ? t : (value==null ? min : +value);
+  const commit = () => { if(t!=null){ const x = t; setT(null); if(x!==+value) onChange(x); } };
+  const out = show ? show(v) : (v>0 && min<0 ? '+' : '')+String(+v.toFixed(dp)).replace('-', '−');
+  return html`<div class="dial"><div class="dh"><span>${label}</span><b class="mono">${out}</b></div>
+    <div class="dr"><button type="button" class="db" aria-label=${'Lower '+label} onClick=${()=>onChange(snap(v-step))} disabled=${v<=min}>−</button>
+      <input type="range" min=${min} max=${max} step=${step} value=${v} aria-label=${label} onInput=${e=>setT(snap(+e.target.value))} onPointerUp=${commit} onTouchEnd=${commit} onKeyUp=${commit} onBlur=${commit}/>
+      <button type="button" class="db" aria-label=${'Raise '+label} onClick=${()=>onChange(snap(v+step))} disabled=${v>=max}>+</button></div>
+    ${hint ? html`<small>${hint}</small>` : null}</div>`;
+}
+// every scoring setting the board uses, as dials, grouped the way league settings pages group them
+function ScoringDials({cfg, setCfg, hasFd, short}){
+  const set = (k,v) => setCfg({...cfg, [k]:v, ...(/^fd|^bfd/.test(k) ? {fd:0} : {})});
+  const per10 = x => +(x*10).toFixed(2), D_ = (k, label, min, max, step, o={}) => html`<${Dial} key=${k} label=${label} min=${min} max=${max} step=${step} value=${o.get ? o.get(cfg) : nz(cfg[k], o.def!=null ? o.def : 0)} onChange=${v=>o.put ? setCfg({...cfg, ...o.put(v)}) : set(k, v)} show=${o.show} hint=${o.hint}/>`;
+  const fdOn = hasFd;
+  const rec = [D_('ppr','Per catch (everyone)',0,1.5,0.05,{hint:'Full PPR = 1, half = 0.5.'}), D_('bRB','Extra per catch: RB',0,1.5,0.05), D_('bWR','Extra per catch: WR',0,1.5,0.05), D_('tep','Extra per catch: TE',0,2,0.05,{hint:'TE premium.'}),
+    ...(short ? [] : [D_('recYd','Receiving yards',0,2,0.1,{get:c=>per10(nz(c.recYd,0.1)), put:v=>({recYd:+(v/10).toFixed(3)}), show:v=>fmt(v,1)+' per 10 yds'}), D_('recTd','Receiving TD',3,10,0.5,{def:6})]),
+    ...(fdOn ? [D_('fdRec','Receiving first down',0,1.5,0.05)] : [])];
+  const rush = [...(fdOn ? [D_('fdRush','Rushing first down',0,1.5,0.05)] : []), ...(short ? [] : [D_('rushYd','Rushing yards',0,2,0.1,{get:c=>per10(nz(c.rushYd,0.1)), put:v=>({rushYd:+(v/10).toFixed(3)}), show:v=>fmt(v,1)+' per 10 yds'}), D_('rushTd','Rushing TD',3,10,0.5,{def:6}), D_('rushAtt','Per carry',0,0.5,0.05)])];
+  const pass = [D_('ptd','Passing TD',3,8,0.5,{def:4}), ...(short ? [] : [D_('pyd','Passing yards for 1 point',10,50,1,{def:25, show:v=>v+' yds'}), D_('int','Interception',-6,0,0.5,{def:-2}), D_('sack','Sack taken',-2,0,0.25)]), ...(fdOn ? [D_('fdPass','Passing first down',0,1,0.05)] : [])];
+  const other = short ? [] : [D_('fl','Fumble lost',-4,0,0.5,{def:-2}), ...(fdOn ? [D_('bfdQB','Extra per first down: QB',0,1,0.05), D_('bfdRB','Extra per first down: RB',0,1,0.05), D_('bfdWR','Extra per first down: WR',0,1,0.05), D_('bfdTE','Extra per first down: TE',0,1,0.05)] : [])];
+  const grp = (t, xs) => xs.length ? html`<div class="dgrp"><span class="eyebrow">${t}</span><div class="dgrid">${xs}</div></div>` : null;
+  return html`${grp('Receiving', rec)}${grp('Rushing', rush)}${grp('Passing', pass)}${grp('Other', other)}`;
+}
 function QuickFormat({cfg, setCfg, hasFd, go}){
   const [open, setOpen] = useState(false), qbMode = cfg.qb>=2 ? '2qb' : cfg.sf ? 'sf' : '1qb';
   const set = (k,v) => setCfg({...cfg, [k]:v});
@@ -1380,15 +1422,10 @@ function QuickFormat({cfg, setCfg, hasFd, go}){
       <div class="fgrid qgrid">
         <${F_} label="Teams"><${Seg} label="Teams" value=${cfg.teams} onChange=${v=>set('teams',v)} opts=${[[8,'8'],[10,'10'],[12,'12'],[14,'14'],[16,'16']]}/></${F_}>
         <${F_} label="Quarterbacks"><${Seg} label="Quarterbacks" value=${qbMode} onChange=${v=>setCfg({...cfg, qb:v==='2qb'?2:1, sf:v==='sf'?1:0})} opts=${[['1qb','1QB'],['sf','Superflex'],['2qb','2QB']]}/></${F_}>
-        <${F_} label="Per reception"><${Seg} label="Per reception" value=${cfg.ppr} onChange=${v=>set('ppr',v)} opts=${[[0,'0'],[0.5,'0.5'],[1,'1']]}/></${F_}>
-        <${F_} label="TE premium"><${Seg} label="TE premium" value=${cfg.tep} onChange=${v=>set('tep',v)} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[0.75,'.75'],[1,'1']]}/></${F_}>
-        <${F_} label="Passing TD"><${Seg} label="Passing TD" value=${cfg.ptd} onChange=${v=>set('ptd',v)} opts=${[[4,'4'],[5,'5'],[6,'6']]}/></${F_}>
-        ${hasFd ? html`<${F_} label="Receiving first down"><${Seg} label="Receiving first down" value=${cfg.fdRec||0} onChange=${v=>setCfg({...cfg, fd:0, fdRec:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
-        <${F_} label="Rushing first down"><${Seg} label="Rushing first down" value=${cfg.fdRush||0} onChange=${v=>setCfg({...cfg, fd:0, fdRush:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
-        <${F_} label="Passing first down"><${Seg} label="Passing first down" value=${cfg.fdPass||0} onChange=${v=>setCfg({...cfg, fd:0, fdPass:v})} opts=${[[0,'0'],[0.1,'.1'],[0.2,'.2'],[0.5,'.5'],[1,'1']]}/></${F_}>` : null}
         <${F_} label="League type"><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>set('league',v)} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/></${F_}>
       </div>
-      <p class="note" style=${{margin:'8px 0 0'}}>Values update as you change these. Roster slots, team direction and model dials: <button class="lnk" onClick=${()=>go('settings/format')}>all format settings</button>.</p></div>` : null}</div>`;
+      <${ScoringDials} cfg=${cfg} setCfg=${setCfg} hasFd=${hasFd} short=${true}/>
+      <p class="note" style=${{margin:'8px 0 0'}}>Values update when you let go of a dial. Yards, touchdowns, turnovers, roster slots and team direction: <button class="lnk" onClick=${()=>go('settings/format')}>all format settings</button>. A connected Sleeper league sets all of this for you.</p></div>` : null}</div>`;
 }
 function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
   if(!M || !M.rows.length) return html`<div class="panel empty"><b>No players yet</b><span>Player stats haven't been loaded yet.</span></div>`;
@@ -1876,7 +1913,9 @@ async function slp(path){ let r; try{ r = await fetch(SLP+path); }catch(e){ cons
 // the league's lineup and scoring, in the board's format settings
 function leagueCfg(lg, hasFd){ const rp = lg.roster_positions||[], cnt = t => rp.filter(x=>x===t).length, sc = lg.scoring_settings||{}, nz = (x, d) => x==null ? d : x;
   const c = {teams:Math.max(4, Math.min(32, lg.total_rosters||12)), qb:cnt('QB'), rb:cnt('RB'), wr:cnt('WR'), te:cnt('TE'), flex:cnt('FLEX')+cnt('WRRB_FLEX')+cnt('REC_FLEX'), sf:cnt('SUPER_FLEX'),
-    ppr:nz(sc.rec, 1), tep:nz(sc.bonus_rec_te, 0), ptd:nz(sc.pass_td, 4), pyd:sc.pass_yd ? Math.round(1/sc.pass_yd) : 25, int:nz(sc.pass_int, -1), fl:nz(sc.fum_lost, -2),
+    ppr:nz(sc.rec, 1), tep:nz(sc.bonus_rec_te, 0), bRB:nz(sc.bonus_rec_rb, 0), bWR:nz(sc.bonus_rec_wr, 0), ptd:nz(sc.pass_td, 4), pyd:sc.pass_yd ? Math.round(1/sc.pass_yd) : 25, int:nz(sc.pass_int, -1), fl:nz(sc.fum_lost, -2),
+    sack:nz(sc.pass_sack, 0), rushYd:nz(sc.rush_yd, 0.1), recYd:nz(sc.rec_yd, 0.1), rushTd:nz(sc.rush_td, 6), recTd:nz(sc.rec_td, 6), rushAtt:nz(sc.rush_att, 0),
+    bfdQB:nz(sc.bonus_fd_qb, 0), bfdRB:nz(sc.bonus_fd_rb, 0), bfdWR:nz(sc.bonus_fd_wr, 0), bfdTE:nz(sc.bonus_fd_te, 0),
     league:(lg.settings && lg.settings.type===0) ? 'redraft' : 'dynasty'};
   if(hasFd){ c.fd = 0; c.fdRec = sc.rec_fd||0; c.fdRush = sc.rush_fd||0; c.fdPass = sc.pass_fd||0; }   // each type as the league scores it
   return c; }
@@ -3299,16 +3338,8 @@ function FormatView({cfg, setCfg, def, canEdit, onSaveDef, hasFd}){
       <${F_} label="Tight ends"><${Seg} label="Tight ends" value=${cfg.te} onChange=${v=>set('te',v)} opts=${[[1,'1'],[2,'2']]}/></${F_}>
       <${F_} label="Flex (RB/WR/TE)"><${Seg} label="Flex" value=${cfg.flex} onChange=${v=>set('flex',v)} opts=${[[0,'0'],[1,'1'],[2,'2'],[3,'3']]}/></${F_}>
     </div>
-    <div class="panel fgrid"><h2>Scoring</h2>
-      <${F_} label="Per reception"><${Seg} label="Per reception" value=${cfg.ppr} onChange=${v=>set('ppr',v)} opts=${[[0,'0'],[0.5,'0.5'],[1,'1']]}/></${F_}>
-      <${F_} label="TE premium" hint="Extra per TE catch."><${Seg} label="TE premium" value=${cfg.tep} onChange=${v=>set('tep',v)} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[0.75,'.75'],[1,'1']]}/></${F_}>
-      <${F_} label="Passing TD"><${Seg} label="Passing TD" value=${cfg.ptd} onChange=${v=>set('ptd',v)} opts=${[[4,'4'],[5,'5'],[6,'6']]}/></${F_}>
-      <${F_} label="Passing yards per point"><${Seg} label="Passing yards per point" value=${cfg.pyd} onChange=${v=>set('pyd',v)} opts=${[[20,'20'],[25,'25']]}/></${F_}>
-      <${F_} label="Interception"><${Seg} label="Interception" value=${cfg.int} onChange=${v=>set('int',v)} opts=${[[-1,'−1'],[-2,'−2']]}/></${F_}>
-      <${F_} label="Fumble lost"><${Seg} label="Fumble lost" value=${cfg.fl} onChange=${v=>set('fl',v)} opts=${[[-1,'−1'],[-2,'−2']]}/></${F_}>
-      ${hasFd ? html`<${F_} label="Receiving first down" hint="Points per catch that moves the chains."><${Seg} label="Receiving first down" value=${cfg.fdRec||0} onChange=${v=>setCfg({...cfg, fd:0, fdRec:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
-      <${F_} label="Rushing first down" hint="Points per run that moves the chains."><${Seg} label="Rushing first down" value=${cfg.fdRush||0} onChange=${v=>setCfg({...cfg, fd:0, fdRush:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
-      <${F_} label="Passing first down" hint="Points to the QB per completion that moves the chains."><${Seg} label="Passing first down" value=${cfg.fdPass||0} onChange=${v=>setCfg({...cfg, fd:0, fdPass:v})} opts=${[[0,'0'],[0.1,'.1'],[0.2,'.2'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>` : null}
+    <div class="panel"><h2>Scoring</h2><p class="sub">Slide or tap − / + in the steps leagues really use. Connecting a Sleeper league sets every one of these to that league's scoring.</p>
+      <${ScoringDials} cfg=${cfg} setCfg=${setCfg} hasFd=${hasFd}/>
     </div>
     <div class="panel fgrid"><h2>League type</h2>
       <${F_} label="Dynasty or redraft" hint="Redraft values only the rest of this season: points above a replacement starter, times games left."><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>set('league',v)} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/></${F_}>
