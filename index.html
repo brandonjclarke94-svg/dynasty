@@ -2,7 +2,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <script>try{var t=JSON.parse(localStorage.getItem("dvb.theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
 <style>
 /* Design system (ui-ux-pro-max, "Data-Dense Dashboard", density 8/10): Fira Sans for text, Fira Code for every number,
    blue for data and actions, amber reserved for the elite tiers, position colour only as a thin marker.
@@ -10,43 +10,31 @@
    Patterns adapted from 21st.dev: Spark Table (per-row trend line + tinted change chips) and Bottom Nav Bar (floating pill,
    active tab expands to show its label). */
 :root{
-  --bg:#F6F8FB; --bg2:#EEF2F7; --surface:#FFFFFF; --raised:#F6F8FB; --hover:#EAF0F8; --line:#E1E7EF; --line2:#CBD5E1;
-  --ink:#0F172A; --ink2:#334155; --muted:#556274; --faint:#8C98AA;
-  --accent:#1D4ED8; --accent-ink:#FFFFFF; --accent-soft:rgba(29,78,216,.10);
+  --bg:#F3F5F9; --bg2:#EBEFF5; --surface:#FFFFFF; --raised:#F5F7FB; --hover:#EDF2FA; --line:#E2E7EF; --line2:#CDD5E1;
+  --ink:#0B1220; --ink2:#2F3B52; --muted:#5A6780; --faint:#8C97AB;
+  --accent:#2563EB; --accent-ink:#FFFFFF; --accent-soft:rgba(37,99,235,.10);
   --gold:#B45309; --gold-soft:rgba(217,119,6,.12);
-  --qb:#D0436A; --rb:#0E9F7E; --wr:#2F6FE0; --te:#D97706; --pk:#7C8798;
+  --qb:#D9466F; --rb:#0E9F7E; --wr:#2F6FE0; --te:#D97706; --pk:#7C8798;
   --good:#15803D; --good-bg:rgba(21,128,61,.10); --warn:#B45309; --warn-bg:rgba(217,119,6,.12); --bad:#C42B2B; --bad-bg:rgba(196,43,43,.09);
-  --shadow:0 1px 2px rgba(15,23,42,.05), 0 4px 16px rgba(15,23,42,.05);
-  --glass:rgba(246,248,251,.82); --scrim:rgba(15,23,42,.38); --glow:rgba(29,78,216,.07);
-  --r:14px; --ease:cubic-bezier(.2,.7,.2,1);
-  --f-display:'Fira Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
-  --f-body:'Fira Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
-  --f-mono:'Fira Code',ui-monospace,'SFMono-Regular',Menlo,monospace;
-  --sa:#1D4ED8; --sb:#9333EA;
+  --shadow:0 1px 2px rgba(11,18,32,.05), 0 6px 20px rgba(11,18,32,.05);
+  --glass:rgba(243,245,249,.86); --scrim:rgba(11,18,32,.42); --glow:rgba(37,99,235,.07);
+  --r:12px; --ease:cubic-bezier(.2,.7,.2,1);
+  --f-display:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --f-body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --f-mono:'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,monospace;
+  --sa:#2563EB; --sb:#9333EA;
   color-scheme:light;
 }
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
-  --bg:#0A0F1C; --bg2:#0D1424; --surface:#111a2d; --raised:#172138; --hover:#1C2843; --line:#212D47; --line2:#2C3A5A;
-  --ink:#E7ECF5; --ink2:#BAC4D6; --muted:#8E9AB0; --faint:#5F6B83;
-  --accent:#6EA2FF; --accent-ink:#04112C; --accent-soft:rgba(110,162,255,.14);
-  --gold:#F2B340; --gold-soft:rgba(242,179,64,.13);
-  --qb:#EC7393; --rb:#3CC4A4; --wr:#6AA6F5; --te:#EFA94F; --pk:#9AA5B6;
-  --good:#45C98B; --good-bg:rgba(69,201,139,.13); --warn:#EDB14C; --warn-bg:rgba(237,177,76,.13); --bad:#F47373; --bad-bg:rgba(244,115,115,.13);
-  --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 10px 30px rgba(0,0,0,.35);
-  --glass:rgba(13,20,36,.84); --scrim:rgba(2,4,10,.62); --glow:rgba(110,162,255,.08);
-  --sa:#6EA2FF; --sb:#C792EA;
-  color-scheme:dark;
-}}
-:root[data-theme="dark"]{
-  --bg:#0A0F1C; --bg2:#0D1424; --surface:#111a2d; --raised:#172138; --hover:#1C2843; --line:#212D47; --line2:#2C3A5A;
-  --ink:#E7ECF5; --ink2:#BAC4D6; --muted:#8E9AB0; --faint:#5F6B83;
-  --accent:#6EA2FF; --accent-ink:#04112C; --accent-soft:rgba(110,162,255,.14);
-  --gold:#F2B340; --gold-soft:rgba(242,179,64,.13);
-  --qb:#EC7393; --rb:#3CC4A4; --wr:#6AA6F5; --te:#EFA94F; --pk:#9AA5B6;
-  --good:#45C98B; --good-bg:rgba(69,201,139,.13); --warn:#EDB14C; --warn-bg:rgba(237,177,76,.13); --bad:#F47373; --bad-bg:rgba(244,115,115,.13);
-  --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 10px 30px rgba(0,0,0,.35);
-  --glass:rgba(13,20,36,.84); --scrim:rgba(2,4,10,.62); --glow:rgba(110,162,255,.08);
-  --sa:#6EA2FF; --sb:#C792EA;
+:root:not([data-theme="light"]){
+  --bg:#070B14; --bg2:#0A1020; --surface:#0F1729; --raised:#141E33; --hover:#18243D; --line:#1C2740; --line2:#2A3855;
+  --ink:#EAF0FA; --ink2:#BAC5D9; --muted:#8592AA; --faint:#56637C;
+  --accent:#5B9BFF; --accent-ink:#04101F; --accent-soft:rgba(91,155,255,.14);
+  --gold:#F5B544; --gold-soft:rgba(245,181,68,.13);
+  --qb:#F0789A; --rb:#3FD0AE; --wr:#6EA9FA; --te:#F2AE57; --pk:#9AA5B6;
+  --good:#3DD68C; --good-bg:rgba(61,214,140,.12); --warn:#F0B44E; --warn-bg:rgba(240,180,78,.13); --bad:#FF7A7A; --bad-bg:rgba(255,122,122,.12);
+  --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 12px 32px rgba(0,0,0,.38);
+  --glass:rgba(7,11,20,.86); --scrim:rgba(2,4,10,.66); --glow:rgba(91,155,255,.10);
+  --sa:#5B9BFF; --sb:#C792EA;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -68,7 +56,7 @@ header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;backgroun
 header.top .wrap{display:flex;align-items:center;gap:14px;padding-block:10px}
 .brand{display:flex;align-items:center;gap:10px;min-width:0}
 .mark{width:30px;height:30px;border-radius:8px;flex-shrink:0;background:linear-gradient(135deg,var(--accent),#2E58D6);display:grid;place-items:center;font-family:var(--f-display);font-weight:900;font-size:16px;color:#fff;letter-spacing:.02em}
-.brand b{display:block;font-family:var(--f-display);font-weight:800;font-size:20px;letter-spacing:.03em;text-transform:uppercase;line-height:1}
+.brand b{display:block;font-family:var(--f-display);font-weight:700;font-size:16px;letter-spacing:-.01em;line-height:1.1}
 .brand small{display:block;font-size:11.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dtabs{display:none;gap:2px;margin-left:12px}
 .dtabs button{border:0;background:none;padding:8px 12px;border-radius:8px;color:var(--muted);font-weight:600;font-size:13.5px;transition:color .15s,background .15s}
@@ -89,7 +77,7 @@ nav.tabs button[aria-current="page"] svg{color:var(--accent)}
 
 /* ---------- surfaces & type ---------- */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow);min-width:0}
-.panel h2,.h2{font-family:var(--f-display);font-weight:800;font-size:20px;letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px;text-wrap:balance;line-height:1.05}
+.panel h2,.h2{font-family:var(--f-display);font-weight:700;font-size:17px;letter-spacing:-.01em;margin:0 0 4px;text-wrap:balance;line-height:1.25}
 .panel h3{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin:16px 0 6px}
 .eyebrow{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .sub{color:var(--muted);font-size:13px;margin:0}
@@ -154,7 +142,7 @@ button.row:hover{background:var(--hover)}
 div.row{cursor:default}
 .row::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:transparent}
 .row.elite::before{background:var(--gold)}
-.row .rk{font-family:var(--f-display);font-weight:800;font-size:22px;line-height:1;text-align:right;color:var(--ink2)}
+.row .rk{font-family:var(--f-mono);font-weight:600;font-size:15px;line-height:1;text-align:right;color:var(--muted)}
 .row.elite .rk{color:var(--gold)}
 .row .nm{font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 .row .meta{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:12px;margin-top:3px;flex-wrap:wrap}
@@ -183,14 +171,14 @@ div.row{cursor:default}
 .tier::after{content:"";flex:1;height:1px;background:var(--line)}
 .rowgrp{display:contents}
 .empty{text-align:center;padding:40px 16px;color:var(--muted)}
-.empty b{display:block;font-family:var(--f-display);font-size:24px;color:var(--ink);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
+.empty b{display:block;font-family:var(--f-display);font-size:18px;font-weight:700;color:var(--ink);letter-spacing:-.01em;margin-bottom:6px}
 .more{text-align:center;padding:12px}
 
 /* ---------- dashboard ---------- */
 .dash{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 @media (min-width:900px){.dash{grid-template-columns:repeat(12,minmax(0,1fr))}.s4{grid-column:span 4}.s5{grid-column:span 5}.s6{grid-column:span 6}.s7{grid-column:span 7}.s8{grid-column:span 8}.s12{grid-column:span 12}}
 .hero-strip{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
-.hero-strip h1{font-family:var(--f-display);font-weight:900;font-size:clamp(30px,6vw,46px);letter-spacing:.02em;text-transform:uppercase;line-height:.95;margin:4px 0 0}
+.hero-strip h1{font-family:var(--f-display);font-weight:800;font-size:clamp(26px,5vw,38px);letter-spacing:-.025em;line-height:1.05;margin:4px 0 0}
 .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media (min-width:700px){.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:grid;gap:4px;min-width:0;box-shadow:var(--shadow)}
@@ -505,6 +493,113 @@ details.more{margin:2px 0 10px}details.more>summary{display:block;text-align:lef
 details.how>summary{cursor:pointer;list-style:none}details.how>summary::after{content:' +';color:var(--muted)}details.how[open]>summary::after{content:' −'}
 .ushare{position:relative;height:10px;margin-top:5px;max-width:220px}.ushare .ub{position:absolute;left:0;height:4px;border-radius:2px}.ushare .ub.before{top:0;background:var(--line)}.ushare .ub.after{top:5px;background:var(--accent)}
 .hleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:4px 0 2px}.hleg i{display:inline-block;width:16px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}.hleg .lb{border-color:var(--accent);border-top-width:3px;opacity:.6}.hleg .agree{color:var(--good)}.hleg .le{border-color:var(--gold);border-top-style:dashed}.hleg .lf{border-color:var(--good);border-top-style:dotted}
+
+/* ---------- app shell (Dec 2026 redesign): sidebar on wide screens, header + section tabs + bottom bar on phones ---------- */
+.app{min-height:100vh;--stick:57px}
+.app.hassub{--stick:103px}
+@media (min-width:760px){.toolbar{top:var(--stick)!important}}
+.sec.verdict{border-color:var(--line2);background:var(--raised)}
+td.nm{text-align:left!important;font-family:var(--f-body);color:var(--ink)}
+table:has(td.nm:nth-child(2)) th:nth-child(2){text-align:left}
+.subtabs .seg{background:none;border:0;padding:0;gap:6px}
+.subtabs .seg button{border:1px solid var(--line);border-radius:999px;padding:7px 13px;background:var(--surface)}
+.subtabs .seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent);box-shadow:none}
+.toolbar .filt{display:grid;gap:8px}
+.ftog{display:none}
+.ftog .nb{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:700;padding:0 5px;margin-left:4px}
+.ftog.on2{border-color:var(--accent);color:var(--accent)}
+@media (max-width:759px){
+  .toolbar .tb1{flex-wrap:nowrap}
+  .toolbar .tb1 .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
+  .ftog{display:inline-flex;align-items:center;flex-shrink:0}
+  .toolbar .filt{display:none}
+  .toolbar .filt.open{display:grid}
+  .tools{gap:8px}
+  .tool{grid-template-columns:30px minmax(0,1fr);column-gap:10px;row-gap:2px;padding:11px 12px}
+  .tool .ic{grid-row:span 2;width:30px;height:30px}
+  .tool span:not(.ic){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11.5px}
+  .tool b{font-size:13.5px}
+}
+aside.side{display:none}
+.mhead{position:sticky;top:env(safe-area-inset-top,0px);z-index:25;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.mhead .in{display:flex;align-items:center;gap:10px;padding:9px max(14px,env(safe-area-inset-left,0px)) 9px max(14px,env(safe-area-inset-left,0px));height:56px}
+.mhead .ttl{flex:1;min-width:0}
+.mhead .ttl b{display:block;font-size:16px;font-weight:700;letter-spacing:-.01em;line-height:1.15}
+.mhead .ttl small{display:block;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbtn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;color:var(--ink2);flex-shrink:0}
+.hbtn svg{width:18px;height:18px}
+.hbtn:hover{color:var(--ink);background:var(--hover)}
+.subnav{position:sticky;top:calc(env(safe-area-inset-top,0px) + 56px);z-index:24;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.subnav .in{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:7px 14px}
+.subnav .in::-webkit-scrollbar{display:none}
+.subnav button{flex-shrink:0;border:1px solid transparent;background:none;color:var(--muted);font-weight:600;font-size:13px;padding:6px 12px;border-radius:999px;white-space:nowrap;transition:background .15s,color .15s}
+.subnav button:hover{color:var(--ink)}
+.subnav button[aria-current="page"]{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.pagehead{display:none}
+main{padding-block:16px 110px}
+nav.tabs .wrap{grid-template-columns:repeat(5,1fr)!important;max-width:560px}
+nav.tabs button{padding:7px 2px 5px}
+nav.tabs button[aria-current="page"]{background:var(--accent-soft)}
+nav.tabs button[aria-current="page"] span{color:var(--accent)}
+.dtabs{display:none!important}
+header.top{display:none}
+/* search */
+.psearch{position:relative}
+.psearch input{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 12px 9px 34px;font-size:13.5px;color:var(--ink)}
+.psearch input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.psearch svg.mg{position:absolute;left:11px;top:50%;width:15px;height:15px;transform:translateY(-50%);color:var(--faint)}
+.psearch .res{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:60;background:var(--surface);border:1px solid var(--line2);border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.35);overflow:hidden}
+.psearch .res button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:9px 12px;border-bottom:1px solid var(--line)}
+.psearch .res button:last-child{border-bottom:0}
+.psearch .res button:hover,.psearch .res button.on{background:var(--hover)}
+.psearch .res .n{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.psearch .res .m{display:flex;gap:8px;align-items:center;font-size:11.5px;color:var(--muted);margin-top:2px}
+.psearch kbd{position:absolute;right:9px;top:50%;transform:translateY(-50%);font-family:var(--f-mono);font-size:10.5px;color:var(--faint);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.msearch{position:fixed;inset:0;z-index:70;background:var(--scrim);padding:calc(env(safe-area-inset-top,0px) + 12px) 12px 12px}
+.msearch .box{max-width:560px;margin:0 auto;background:var(--bg);border:1px solid var(--line2);border-radius:14px;padding:10px}
+.msearch .psearch .res{position:static;margin-top:8px;box-shadow:none}
+/* home tool tiles */
+.tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:760px){.tools{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1200px){.tools{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.tool{display:grid;gap:6px;align-content:start;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:13px 14px;color:var(--ink);transition:border-color .15s,transform .15s var(--ease),background .15s;box-shadow:var(--shadow)}
+.tool:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));transform:translateY(-2px)}
+.tool .ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
+.tool .ic svg{width:17px;height:17px}
+.tool b{font-size:14px;font-weight:700;letter-spacing:-.01em}
+.tool span{font-size:12px;color:var(--muted);line-height:1.35}
+@media (min-width:1024px){
+  .app{display:grid;grid-template-columns:252px minmax(0,1fr);--stick:0px}
+  .app.hassub{--stick:0px}
+  .mhead,.subnav,nav.tabs{display:none!important}
+  aside.side{display:flex;flex-direction:column;gap:16px;position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--bg2);border-right:1px solid var(--line);padding:18px 14px 14px}
+  .side .brandrow{display:flex;align-items:center;gap:10px;padding:2px 6px}
+  .side .brandrow small{display:block;font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.3}
+  .side nav{display:grid;gap:2px}
+  .side .lab{font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);padding:10px 10px 4px}
+  .side .it{display:flex;align-items:center;gap:11px;width:100%;border:0;background:none;color:var(--ink2);font-weight:600;font-size:14px;padding:9px 10px;border-radius:9px;text-align:left;position:relative;transition:background .15s,color .15s}
+  .side .it svg{width:18px;height:18px;color:var(--faint);flex-shrink:0}
+  .side .it:hover{background:var(--hover);color:var(--ink)}
+  .side .it[aria-current="page"]{background:var(--raised);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+  .side .it[aria-current="page"] svg{color:var(--accent)}
+  .side .it[aria-current="page"]::before{content:"";position:absolute;left:-14px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--accent)}
+  .side .subs{display:grid;gap:1px;margin:2px 0 6px 29px;border-left:1px solid var(--line);padding-left:8px}
+  .side .subs button{border:0;background:none;text-align:left;color:var(--muted);font-size:13px;font-weight:500;padding:6px 10px;border-radius:7px}
+  .side .subs button:hover{color:var(--ink);background:var(--hover)}
+  .side .subs button[aria-current="page"]{color:var(--accent);font-weight:600;background:var(--accent-soft)}
+  .side .foot{margin-top:auto;display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+  .side .foot .rowf{display:flex;align-items:center;gap:8px}
+  .main-col{min-width:0}
+  .main-col main.wrap{max-width:1240px;padding-left:28px;padding-right:28px}
+  .pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:22px}
+  .pagehead h1{margin:0;font-size:26px;font-weight:800;letter-spacing:-.025em;line-height:1.1}
+  .pagehead p{margin:4px 0 0;color:var(--muted);font-size:13.5px}
+  .pagehead .ptabs{display:flex;gap:4px;flex-wrap:wrap}
+  .pagehead .ptabs button{border:1px solid var(--line);background:var(--surface);color:var(--muted);font-weight:600;font-size:13px;padding:7px 13px;border-radius:999px}
+  .pagehead .ptabs button:hover{color:var(--ink)}
+  .pagehead .ptabs button[aria-current="page"]{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+  main{padding-block:18px 48px}
+}
 </style>
 
 <div id="root"></div>
@@ -1163,11 +1258,11 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
   const [col, setCol] = useState({k:'rank', dir:1});
   const [team, setTeam] = useState('all'), [age, setAge] = useState('all');
   const [q, setQ] = useState('');
-  const [lim, setLim] = useState(150);
+  const [lim, setLim] = useState(150), [showF, setShowF] = useState(false);
   useEffect(()=>lsSet('dvb.pos', pos), [pos]);
   if(!M || !M.rows.length) return html`<div class="panel empty"><b>No players yet</b><span>Player stats haven't been loaded yet. They're pulled Monday, Tuesday and Friday evenings, after each slate of games.</span></div>`;
-  if(pos==='PK' && red){ setTimeout(()=>setPos('ALL'),0); }
-  const posOpts = [['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE'], ...(red?[]:[['PK','Picks']]), ['MINE','★ Mine']];
+  if(pos==='PK'){ setTimeout(()=>setPos('ALL'),0); }
+  const posOpts = [['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE'], ['MINE','★ Mine']];   // picks: Draft section
   const modeBar = html`<div class="controls"><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>setCfg({...cfg, league:v})} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/>${red ? null : html`<${Seg} label="Team direction" value=${cfg.mode||'neutral'} onChange=${v=>setCfg({...cfg, mode:v})} opts=${[['win','Win now'],['neutral','Neutral'],['rebuild','Rebuild']]}/>`}</div>`;
   if(pos==='PK' && !red) return html`<div class="toolbar">${modeBar}<div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${posOpts}/></div></div><${Picks} M=${M} classes=${classes} canEdit=${canEdit} onClass=${onClass} pro=${pro} needPro=${needPro} rh=${rh} colp=${colp}/>`;
   const posView = pos!=='ALL' && pos!=='MINE', qq = normName(q);
@@ -1204,10 +1299,12 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
   groups.forEach(g=>{ if(g.t==null) return; g.gold = g.t<=2; g.label = g.t===99 ? 'Depth' : html`<b>Tier ${g.t}</b> · ${fmt(g.rows[0].v)}–${fmt(g.rows[g.rows.length-1].v)}`; });
   const teams = [...new Set(M.rows.map(r=>r.team).filter(Boolean))].sort();
   const H = (k, label, cls) => html`<button class=${(col.k===k && sort==='rank' ? 'on ' : '')+(cls||'')} onClick=${()=>{ setSort('rank'); setCol(col.k===k ? {k, dir:-col.dir} : {k, dir: k==='d30'||k==='ppg' ? -1 : 1}); }}>${label}${col.k===k && sort==='rank' && k!=='rank' ? (col.dir>0?' ↑':' ↓') : ''}</button>`;
+  const nF = (sort!=='rank') + (team!=='all') + (age!=='all') + (!!q) + ((cfg.mode||'neutral')!=='neutral');
   return html`<div class="toolbar">
+      <div class="controls tb1"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${posOpts}/>
+        <button class=${'btn ftog'+(showF?' on2':'')} aria-expanded=${showF} onClick=${()=>setShowF(!showF)}>Filters${nF ? html` <span class="nb">${nF}</span>` : null}</button></div>
+      <div class=${'filt'+(showF?' open':'')}>
       ${modeBar}
-      <div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${posOpts}/>
-        </div>
       <div class="controls">
         <${ProfilePick} cfg=${cfg} setCfg=${setCfg}/>
         <select class="sel" aria-label="View" value=${sort} onChange=${e=>{ setSort(e.target.value); setLim(150); }}>
@@ -1215,8 +1312,8 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
         </select>
         <select class="sel" aria-label="Team" value=${team} onChange=${e=>setTeam(e.target.value)}><option value="all">All teams</option>${teams.map(t=>html`<option key=${t} value=${t}>${t}</option>`)}</select>
         <select class="sel" aria-label="Age" value=${age} onChange=${e=>setAge(e.target.value)}>${AGES.map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}</select>
-        <input id="search" class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/>
-      </div>
+        <input id="search" class="search" type="search" placeholder="Filter this list" value=${q} onInput=${e=>setQ(e.target.value)}/>
+      </div></div>
     </div>
     ${isMove ? html`<p class="note">Change against his position since week ${M.w30} (about 30 days). Injuries don't count as a drop.</p>` : null}
     ${red ? html`<p class="note">Redraft: points above a replacement starter for the rest of the season (${M.left} games left).${(M.cfg.sf||M.cfg.qb>=2) ? ' Expert ranks hidden: redraft consensus is 1QB only.' : ''}</p>` : null}
@@ -1257,6 +1354,14 @@ function Dashboard({M, D, cfg, mine, onOpen, go}){
   const now = Date.now();
   return html`<div class="hero-strip"><div><div class="eyebrow">${fmtSummary(M.cfg)}</div><h1>${M.redraft ? 'Rest-of-season board' : 'Dynasty board'}</h1></div>
       <div class="controls"><span class="chip"><span class="dot"></span>Stats through week ${D.meta && D.meta.wk || '–'}${D.meta && D.meta.wkLive ? ` · week ${D.meta.wkLive.w}: ${D.meta.wkLive.done} of ${D.meta.wkLive.total} games in` : ''} · ${ago(D.meta && D.meta.at)}</span><button class="btn primary" onClick=${()=>go('board')}>Full rankings</button></div></div>
+    <div class="tools">${[
+      ['My League', 'Team report, road map and trade ideas', TABS[3][2], ()=>{ lsSet('dvb.tradeTab','report'); go('league'); }],
+      ['Trade calculator', 'Weigh any deal in your format', ico(html`<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h1M14 11h1M9 15h1M14 15h1"/>`), ()=>{ lsSet('dvb.tradeTab','calc'); go('league'); }],
+      ['Pickups', 'Who to add this week, and what usually happens next', ico(html`<path d="M12 5v14M5 12h14"/>`), ()=>go('week/pick')],
+      ['Start / sit', 'Projections for your lineup', TABS[5][2], ()=>go('week/lineup')],
+      ['Buy / Sell', 'Players the board likes more or less than the market', TABS[6][2], ()=>go('players/market')],
+      M.redraft ? ['Draft board', 'Best available for your draft', TABS[4][2], ()=>go('draft/board')] : ['Rookie rankings', 'Next class, blended with the experts', TABS[4][2], ()=>go('draft/rookies')]
+    ].map(([t,d,ic,f])=>html`<button key=${t} class="tool" onClick=${f}><span class="ic">${ic}</span><b>${t}</b><span>${d}</span></button>`)}</div>
     <div class="kpis">
       <div class="kpi"><span class="eyebrow">Top asset</span><b>${R[0].n.split(' ').slice(-1)[0]}</b><em>${R[0].pos} · ${fmtV(R[0].v)} value</em></div>
       <div class="kpi"><span class="eyebrow">Elite tiers</span><b>${R.filter(r=>r.tier<=2).length}</b><em>players in tiers 1–2</em></div>
@@ -1339,11 +1444,11 @@ function PastRookies({H, sf, cfg}){
     </tbody></table></div>
     ${F.rows.length > 24 ? html`<button class="lnk" onClick=${()=>setAll(!all)}>${all ? 'Show top 24' : `Show all ${F.rows.length}`}</button>` : null}
     <p class="note">Finish = rank in the class by points above replacement over every season since, through this season so far (green: finished 8+ spots better than our rank; red: 8+ worse). Experts = FantasyPros rookie consensus that week${sf ? ' (in superflex, their superflex dynasty order, rookies only)' : ''}. Rookies the experts ranked who were drafted; 12-team ${sf ? 'superflex' : '1QB'}, ${pq===1 ? 'PPR' : 'half PPR'}${tq ? `, TE premium +${tq}` : ''}${H.classes[y][fk] ? ' (the nearest built format to your league)' : ''}. Since Dec 7 2026 rookies who haven't played yet lean 75% on the experts: this table shows that method on every class.</p></div>`; }
-function Picks({M, classes, canEdit, onClass, pro, needPro, rh, colp}){
+function Picks({M, classes, canEdit, onClass, pro, needPro, rh, colp, forceSub}){
   useEffect(()=>{ needPro && needPro(); }, []);
   const [openPro, setOpenPro] = useState(null);
-  const [sub, setSub] = useState(()=>lsGet('dvb.pickTab', 'picks')); const pickSub = v => { setSub(v); lsSet('dvb.pickTab', v); };
-  const subBar = html`<div class="moreseg" style=${{margin:'4px 0 10px'}}><${Seg} label="Picks view" value=${sub} onChange=${pickSub} opts=${[['picks','Pick values'],['pro','Rookie rankings'],['past','Past classes']]}/></div>`;
+  const [sub0, setSub] = useState(()=>lsGet('dvb.pickTab', 'picks')), sub = forceSub || sub0; const pickSub = v => { setSub(v); lsSet('dvb.pickTab', v); };
+  const subBar = forceSub ? null : html`<div class="moreseg" style=${{margin:'4px 0 10px'}}><${Seg} label="Picks view" value=${sub} onChange=${pickSub} opts=${[['picks','Pick values'],['pro','Rookie rankings'],['past','Past classes']]}/></div>`;
   if(sub==='past') return html`${subBar}${rh ? html`<${PastRookies} H=${rh} sf=${M.cfg.sf || M.cfg.qb>=2} cfg=${M.cfg}/>` : html`<div class="panel empty"><b>Past classes not loaded yet</b><span>They arrive with the next data refresh.</span></div>`}`;
   const P = M.picks || [];
   if(!P.length) return html`<div class="panel empty"><b>No pick values yet</b><span>Pick values come from the last two rookie classes, which haven't loaded.</span></div>`;
@@ -2547,9 +2652,9 @@ function PickHistory({H, sc, players, idx, cfg, season}){
     ${ws.slice(0,6).map(w=>html`<div key=${w} style=${{marginTop:8}}><b>Before week ${w}</b><ul class="why">${Object.entries(W[w]).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([s, c])=>{ const p = byK[byS[s]]; if(!p) return null; const r = since(p, w);
       return html`<li key=${s}><${PosTag} p=${p.pos}/> ${p.n} <span class="note">+${fmtAdds(c)} adds · ${r ? `${fmt(r[0],1)} a game since (${r[1]} g)` : 'no games yet'}</span></li>`; })}</ul></div>`)}
     <p class="note">The archive started Dec 9 2026 and grows each day.</p></div>`; }
-function ThisWeek({M, players, cfg, D, onOpen}){
+function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
   const [srt, setSrt] = useState('blend');
-  const S0 = useSleeper(), [sub, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState('');
+  const S0 = useSleeper(), [sub0, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), sub = forceSub || sub0, [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState('');
   const setS = v => { setSub(v); lsSet('dvb.weekSub', v); }, setP = v => { setPos(v); lsSet('dvb.strPos', v); };
   const sc = D.sched, season = sc && sc.season;
   useEffect(()=>{ slp('players/nfl/trending/add?lookback_hours=48&limit=200').then(a=>setTrend(Object.fromEntries((a||[]).map(x=>[x.player_id, x.count])))).catch(()=>setTrend(D.trend && D.trend.add ? Object.fromEntries(D.trend.add) : {})); }, [D.trend]);
@@ -2617,7 +2722,7 @@ function ThisWeek({M, players, cfg, D, onOpen}){
       <span style=${{minWidth:0}}><div class="nm">${x.p.n}${extra||null}${x.why ? html` <span class="tag inj">${x.why}</span>` : x.n && x.n.status==='questionable' ? html` <span class="tag inj">Q</span>` : null}</div>
         <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}${ownOf(x.p)!=null ? html`<span title="Share of ESPN leagues rostering him">${fmt(ownOf(x.p),0)}% rostered</span>` : null}</div>${!x.why && (x.sleeper!=null || x.espn!=null) ? html`<div class="meta" style=${{marginTop:2}}><span>Board ${fmt(x.own,1)}</span>${x.sleeper!=null ? html`<span>Sleeper ${fmt(x.sleeper,1)}</span>` : null}${x.espn!=null ? html`<span>ESPN ${fmt(x.espn,1)}</span>` : null}</div>` : null}${x.n && x.n.note ? html`<div class="note" style=${{marginTop:2}}>${x.n.note}</div>` : null}</span>
       <span class="mono" style=${{textAlign:'right'}}>${x.why ? '–' : fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`;
-  const head = html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]}/></div>`;
+  const head = forceSub ? null : html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]}/></div>`;
   const note = html`<p class="note" style=${{padding:'0 4px'}}>Board projection: recent usage × efficiency, scored your way, adjusted for the team's Vegas total. Teammates share the work, and daily news (out, back, role) is applied. One game is mostly luck: close calls are coin flips.</p>`;
   if(sub==='usage') return html`<${UsageView} players=${players} season=${season} cfg=${cfg} M=${M} onOpen=${onOpen} head=${head} mine=${mine} sched=${sc}/>`;
   if(sub==='lineup'){
@@ -3276,15 +3381,12 @@ function Spark({vals}){
     <polygon class="area" points=${'0,'+H+' '+d+' '+W+','+H}/><polyline points=${d}/><circle cx=${last[0]} cy=${last[1]} r="2.4"/></svg>`;
 }
 const Chg = ({x, text}) => html`<span class=${'chg '+(x>0?'up':x<0?'dn':'flat')}>${text}</span>`;
-const THEMES = [['system','Theme: match device'],['light','Theme: light'],['dark','Theme: dark']];
 function ThemeBtn(){
-  const [t, setT] = useState(()=>lsGet('dvb.theme','system'));
-  useEffect(()=>{ const el = document.documentElement; if(t==='system') delete el.dataset.theme; else el.dataset.theme = t; lsSet('dvb.theme', t); }, [t]);
-  const i = Math.max(0, THEMES.findIndex(x=>x[0]===t)), next = THEMES[(i+1)%3][0];
-  const icon = t==='light' ? ico(html`<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>`)
-    : t==='dark' ? ico(html`<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>`)
-    : ico(html`<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`);
-  return html`<button class="themebtn" type="button" onClick=${()=>setT(next)} aria-label=${THEMES[i][1]+'. Switch to '+next} title=${THEMES[i][1]}>${icon}</button>`;
+  const [t, setT] = useState(()=>lsGet('dvb.theme','dark')==='light' ? 'light' : 'dark');
+  useEffect(()=>{ const el = document.documentElement; if(t==='light') el.dataset.theme = 'light'; else delete el.dataset.theme; lsSet('dvb.theme', t); }, [t]);
+  const next = t==='light' ? 'dark' : 'light';
+  const icon = t==='light' ? ico(html`<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>`) : ico(html`<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>`);
+  return html`<button class="hbtn" type="button" onClick=${()=>setT(next)} aria-label=${'Switch to '+next+' theme'} title=${'Switch to '+next+' theme'}>${icon}</button>`;
 }
 const TABS = [
   ['home','Home', ico(html`<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>`)],
@@ -3298,10 +3400,41 @@ const TABS = [
   ['compare','Compare', ico(html`<path d="M8 4v16M16 4v16M4 8h4M16 16h4"/>`)],
   ['format','Format', ico(html`<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>`)],
   ['method','Method', ico(html`<path d="M5 4h14v16H5z"/><path d="M9 8h6M9 12h6M9 16h4"/>`)] ];
+// Navigation (Dec 2026 redesign): five sections, each with its own views; Format and Method live under Settings.
+const SECS = [
+  {id:'home', l:'Home', d:'Your board at a glance', ic:TABS[0][2]},
+  {id:'players', l:'Players', d:'Every player valued in your format', ic:TABS[1][2], subs:[['rank','Rankings'],['market','Buy / Sell'],['chart','Value chart'],['compare','Compare'],['short','Shortlist']]},
+  {id:'league', l:'My League', d:'Team report, road map, trades, waivers and the calculator', ic:TABS[3][2]},
+  {id:'week', l:'This Week', d:'Projections, pickups, streamers, usage and your lineup', ic:TABS[5][2], subs:[['proj','Projections'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]},
+  {id:'draft', l:'Draft', d:'Rookies, picks and draft boards', ic:TABS[4][2], subs:[['rookies','Rookie rankings'],['board','Draft board'],['picks','Pick values'],['past','Past classes']]},
+  {id:'settings', l:'Settings', d:'Your league format and how the board works', ic:null, subs:[['format','Format'],['method','Method']]} ];
+const OLDV = {home:['home'], board:['players','rank'], market:['players','market'], chart:['players','chart'], compare:['players','compare'], short:['players','short'],
+  trade:['league'], stream:['week'], draft:['draft','board'], format:['settings','format'], method:['settings','method']};
+function parseNav(h){ h = String(h||'').replace(/^#/,''); if(OLDV[h]) return OLDV[h];
+  const [a, b] = h.split('/'), S = SECS.find(x=>x.id===a); if(!S) return ['home'];
+  return [a, S.subs ? (S.subs.some(x=>x[0]===b) ? b : lsGet('dvb.sub.'+a, S.subs[0][0])) : undefined]; }
+const GEAR_IC = ico(html`<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>`);
+SECS[5].ic = GEAR_IC;
+const SEARCH_IC = ico(html`<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>`);
+// Find any player from anywhere: type a name, open his profile.
+function PlayerSearch({M, onOpen, autoFocus, onDone}){
+  const [q, setQ] = useState(''), [i, setI] = useState(0), ref = useRef(null);
+  useEffect(()=>{ if(autoFocus && ref.current) ref.current.focus(); }, []);
+  useEffect(()=>{ const f = e => { if((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='k'){ e.preventDefault(); ref.current && ref.current.focus(); } }; window.addEventListener('keydown', f); return ()=>window.removeEventListener('keydown', f); }, []);
+  const nq = normName(q), hits = nq.length >= 2 && M ? M.rows.filter(r=>normName(r.n).includes(nq) || (r.team||'').toLowerCase()===q.toLowerCase()).slice(0, 8) : [];
+  const pick = r => { onOpen(r); setQ(''); onDone && onDone(); };
+  return html`<div class="psearch">${SEARCH_IC && html`<svg class="mg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`}
+    <input ref=${ref} value=${q} placeholder="Search players" aria-label="Search players" onInput=${e=>{ setQ(e.target.value); setI(0); }}
+      onKeyDown=${e=>{ if(e.key==='ArrowDown'){ e.preventDefault(); setI(Math.min(i+1, hits.length-1)); } else if(e.key==='ArrowUp'){ e.preventDefault(); setI(Math.max(0, i-1)); } else if(e.key==='Enter' && hits[i]) pick(hits[i]); else if(e.key==='Escape'){ setQ(''); onDone && onDone(); } }}/>
+    ${!q && !autoFocus ? html`<kbd>⌘K</kbd>` : null}
+    ${hits.length ? html`<div class="res" role="listbox">${hits.map((r,j)=>html`<button key=${r.k} class=${j===i?'on':''} onMouseDown=${e=>{ e.preventDefault(); pick(r); }}>
+      <span style=${{minWidth:0}}><div class="n">${r.n}</div><div class="m"><${PosTag} p=${r.pos}/><${TeamTag} t=${r.team}/>${r.ageNow ? html`<span>${fmt(r.ageNow,1)}</span>` : null}</div></span>
+      <span class="mono" style=${{fontSize:'13px'}}>${r.pos}${r.prank} · ${fmtV(r.v)}</span></button>`)}</div>` : nq.length >= 2 ? html`<div class="res"><div class="note" style=${{padding:'10px 12px'}}>No player matches “${q}”.</div></div>` : null}</div>`;
+}
 function App(){
   const [D, setD] = useState({});
   const [loaded, setLoaded] = useState(false);
-  const [view, setView] = useState(()=>{ const h = (location.hash||'').slice(1); return VIEWS.includes(h) ? h : 'home'; });
+  const [nav, setNav] = useState(()=>parseNav(location.hash)), [sec, sub] = nav, [msearch, setMsearch] = useState(false);
   const [cfgL, setCfgL] = useState(()=>lsGet('dvb.cfg', null));
   const [open, setOpen] = useState(null);
   const [cmp, setCmp] = useState(()=>lsGet('dvb.cmp', []));
@@ -3314,8 +3447,9 @@ function App(){
   const dbRef = useRef(null);
   const [now] = useState(Date.now());
 
-  useEffect(()=>{ const f=()=>{ const h=(location.hash||'').slice(1); if(VIEWS.includes(h)) setView(h); }; window.addEventListener('hashchange', f); return ()=>window.removeEventListener('hashchange', f); }, []);
-  const go = v => { setView(v); try{ history.replaceState(null, '', '#'+v); }catch(e){} window.scrollTo(0,0); };
+  useEffect(()=>{ const f=()=>setNav(parseNav(location.hash)); window.addEventListener('hashchange', f); return ()=>window.removeEventListener('hashchange', f); }, []);
+  // go() takes a section ('players'), a section and view ('players/market') or one of the old tab names ('board', 'stream'...)
+  const go = v => { const n = parseNav(v); setNav(n); if(n[1]) lsSet('dvb.sub.'+n[0], n[1]); try{ history.replaceState(null, '', '#'+n[0]+(n[1] ? '/'+n[1] : '')); }catch(e){} window.scrollTo(0,0); };
 
   useEffect(()=>{ let unsubs = [], alive = true;
     const t = setTimeout(()=>{ if(alive) setLoaded(true); }, 10000);
@@ -3455,28 +3589,50 @@ function App(){
   }, [open, wantHist, histKey, !!M]);
   const st = D.meta && D.meta.at ? html`<span class="chip"><span class="dot"></span>${ago(D.meta.at)}</span>` : null;
   const openRow = open && M ? M.rows.find(r=>r.k===open) : null;
-  return html`<header class="top"><div class="wrap">
-      <div class="brand grow"><span class="mark" aria-hidden="true">DV</span><div style=${{minWidth:0}}><b>Dynasty Value Board</b><small>${fmtSummary(cfg)}</small></div></div>
-      <nav class="dtabs" aria-label="Sections">${TABS.map(([v,l])=>html`<button key=${v} aria-current=${view===v?'page':null} onClick=${()=>go(v)}>${l}</button>`)}</nav>
-      ${st}<${ThemeBtn}/></div></header>
-    <main class="wrap">
-      ${loaded && (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream'||view==='market'||view==='short') ? html`<div class="moreseg"><${Seg} label="More" value=${view} onChange=${go} opts=${[['stream','This week'],['market','Buy/Sell'],['short','Shortlist'],['compare','Compare'],['chart','Chart'],['format','Format'],['method','Method']]}/></div>` : null}
-      ${!loaded ? html`<div class="panel empty"><b>Loading the board</b><span>Fetching the latest values.</span></div>`
-        : view==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} mine=${mine} onOpen=${r=>setOpen(r.k)} go=${go}/>`
-        : view==='board' ? html`<${Board} rh=${D.rkhist} colp=${D.colprof} M=${M} status=${status} onOpen=${r=>setOpen(r.k)} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null} needPro=${()=>setWantPro(true)}/>`
-        : view==='chart' ? html`<${Chart} M=${M} mine=${mine} onOpen=${r=>setOpen(r.k)}/>`
-        : view==='trade' ? html`<${Trade} M=${M} cfg=${cfg} setCfg=${setCfg} players=${players} slmap=${D.slmap||null} fc=${D.fc||null} H=${hist && hist.key===histKey ? hist.H : null} needH=${()=>setWantHist(true)} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))} onOpen=${r=>setOpen(r.k)} onStar=${keys=>{ const s = new Set(keys); setMine(s); lsSet('dvb.mine', [...s]); }}/>`
-        : view==='draft' ? html`<${Draft} M=${M} players=${players} cfg=${cfg} setCfg=${setCfg} D=${D} now=${now} onOpen=${r=>setOpen(r.k)}/>`
-        : view==='market' ? html`<${Market} M=${M} players=${players} D=${D} cfg=${cfg} H=${hist && hist.key===histKey ? hist.H : null} needH=${()=>setWantHist(true)} onOpen=${r=>setOpen(r.k)}/>`
-        : view==='short' ? html`<${Shortlist} M=${M} mine=${mine} starAt=${starAt} onOpen=${r=>setOpen(r.k)}/>`
-        : view==='stream' ? html`<${ThisWeek} M=${M} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`
-        : view==='compare' ? html`<${Compare} M=${M} players=${players} cfg=${cfg} keys=${cmp} setKeys=${setCmpK} onOpen=${r=>setOpen(r.k)}/>`
-        : view==='format' ? html`<${FormatView} cfg=${cfg} setCfg=${setCfg} def=${def} canEdit=${canEdit} onSaveDef=${saveDef} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))}/>`
-        : html`<${Method} M=${M} meta=${D.meta} players=${players} cfg=${cfg} D=${D} onOpen=${r=>setOpen(r.k)}/>`}
-    </main>
-    <nav class="tabs" aria-label="Sections"><div class="wrap">${[TABS[0], TABS[1], TABS[3], TABS[4], ['more','More', ico(html`<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`)]].map(([v,l,ic])=>{ const cur = v==='more' ? (view==='format'||view==='method'||view==='chart'||view==='compare'||view==='stream'||view==='market'||view==='short') : view===v;
-      return html`<button key=${v} aria-current=${cur?'page':null} onClick=${()=>go(v==='more' ? (['method','chart','compare','format','market','short'].includes(view) ? view : 'stream') : v)}>${ic}<span>${l}</span></button>`; })}</div></nav>
-    ${openRow ? html`<${Sheet} colp=${D.colprof} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} MK=${D.mkth||null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}`;
+  const red = cfg.league==='redraft', S = SECS.find(x=>x.id===sec) || SECS[0];
+  const subsOf = X => X.id==='draft' && red ? X.subs.filter(x=>x[0]==='board') : X.subs;
+  const subs = S.subs ? subsOf(S) : null, cur = subs ? (subs.some(x=>x[0]===sub) ? sub : subs[0][0]) : null;
+  const pickProps = {M, classes:D.classes, canEdit, onClass:saveClass, pro:D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null, needPro:()=>setWantPro(true), rh:D.rkhist, colp:D.colprof};
+  const H0 = hist && hist.key===histKey ? hist.H : null, oo = r=>setOpen(r.k);
+  const page = !loaded ? html`<div class="panel empty"><b>Loading the board</b><span>Fetching the latest values.</span></div>`
+    : sec==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} mine=${mine} onOpen=${oo} go=${go}/>`
+    : sec==='players' ? (cur==='rank' ? html`<${Board} rh=${D.rkhist} colp=${D.colprof} M=${M} status=${status} onOpen=${oo} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${pickProps.pro} needPro=${pickProps.needPro}/>`
+      : cur==='market' ? html`<${Market} M=${M} players=${players} D=${D} cfg=${cfg} H=${H0} needH=${()=>setWantHist(true)} onOpen=${oo}/>`
+      : cur==='chart' ? html`<${Chart} M=${M} mine=${mine} onOpen=${oo}/>`
+      : cur==='compare' ? html`<${Compare} M=${M} players=${players} cfg=${cfg} keys=${cmp} setKeys=${setCmpK} onOpen=${oo}/>`
+      : html`<${Shortlist} M=${M} mine=${mine} starAt=${starAt} onOpen=${oo}/>`)
+    : sec==='league' ? html`<${Trade} M=${M} cfg=${cfg} setCfg=${setCfg} players=${players} slmap=${D.slmap||null} fc=${D.fc||null} H=${H0} needH=${()=>setWantHist(true)} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))} onOpen=${oo} onStar=${keys=>{ const s2 = new Set(keys); setMine(s2); lsSet('dvb.mine', [...s2]); }}/>`
+    : sec==='week' ? html`<${ThisWeek} M=${M} players=${players} cfg=${cfg} D=${D} onOpen=${oo} forceSub=${cur}/>`
+    : sec==='draft' ? (cur==='board' ? html`<${Draft} M=${M} players=${players} cfg=${cfg} setCfg=${setCfg} D=${D} now=${now} onOpen=${oo}/>`
+      : !M ? null : html`<${Picks} key=${cur} ...${pickProps} forceSub=${cur==='rookies' ? 'pro' : cur}/>`)
+    : cur==='method' ? html`<${Method} M=${M} meta=${D.meta} players=${players} cfg=${cfg} D=${D} onOpen=${oo}/>`
+    : html`<${FormatView} cfg=${cfg} setCfg=${setCfg} def=${def} canEdit=${canEdit} onSaveDef=${saveDef} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))}/>`;
+  const navIt = X => html`<button key=${X.id} class="it" aria-current=${sec===X.id?'page':null} onClick=${()=>go(X.id)}>${X.ic}<span>${X.l}</span></button>`;
+  const subBtns = cls => subs ? subs.map(([v,l])=>html`<button key=${v} aria-current=${cur===v?'page':null} onClick=${()=>go(sec+'/'+v)}>${l}</button>`) : null;
+  const gear = html`<button class="hbtn" aria-label="Settings" title="Settings" onClick=${()=>go('settings')}>${GEAR_IC}</button>`;
+  return html`<div class=${'app'+(subs ? ' hassub' : '')}>
+    <aside class="side" aria-label="Main">
+      <div class="brandrow"><span class="mark" aria-hidden="true">DV</span><div style=${{minWidth:0}}><b style=${{fontSize:'15px',fontWeight:700,letterSpacing:'-.01em'}}>Dynasty Value Board</b><small>${fmtSummary(cfg)}</small></div></div>
+      <${PlayerSearch} M=${M} onOpen=${oo}/>
+      <nav>${SECS.slice(0,5).map(X=>html`${navIt(X)}${sec===X.id && X.subs ? html`<div class="subs">${subsOf(X).map(([v,l])=>html`<button key=${v} aria-current=${cur===v?'page':null} onClick=${()=>go(X.id+'/'+v)}>${l}</button>`)}</div>` : null}`)}</nav>
+      <div class="foot">
+        ${navIt(SECS[5])}${sec==='settings' ? html`<div class="subs">${SECS[5].subs.map(([v,l])=>html`<button key=${v} aria-current=${cur===v?'page':null} onClick=${()=>go('settings/'+v)}>${l}</button>`)}</div>` : null}
+        <div class="rowf">${st}<span class="grow"></span><${ThemeBtn}/></div></div>
+    </aside>
+    <div class="main-col">
+      <header class="mhead"><div class="in"><span class="mark" aria-hidden="true">DV</span>
+        <div class="ttl"><b>${S.l}</b><small>${fmtSummary(cfg)}${D.meta && D.meta.at ? ' · '+ago(D.meta.at) : ''}</small></div>
+        <button class="hbtn" aria-label="Search players" onClick=${()=>setMsearch(true)}>${SEARCH_IC}</button>${gear}<${ThemeBtn}/></div></header>
+      ${subs ? html`<div class="subnav"><div class="in" role="tablist" aria-label=${S.l+' views'}>${subBtns()}</div></div>` : null}
+      <main class="wrap">
+        ${sec==='home' ? null : html`<div class="pagehead"><div><h1>${S.l}${cur && subs ? html`<span style=${{color:'var(--faint)',fontWeight:600}}> / ${(subs.find(x=>x[0]===cur)||[])[1]}</span>` : null}</h1><p>${S.d}</p></div>
+          ${subs ? html`<div class="ptabs">${subBtns()}</div>` : null}</div>`}
+        ${page}
+      </main>
+    </div>
+    <nav class="tabs" aria-label="Sections"><div class="wrap">${SECS.slice(0,5).map(X=>html`<button key=${X.id} aria-current=${sec===X.id?'page':null} onClick=${()=>go(X.id)}>${X.ic}<span>${X.l}</span></button>`)}</div></nav>
+    ${msearch ? html`<div class="msearch" onClick=${e=>{ if(e.target===e.currentTarget) setMsearch(false); }}><div class="box"><${PlayerSearch} M=${M} onOpen=${oo} autoFocus=${true} onDone=${()=>setMsearch(false)}/></div></div>` : null}
+    ${openRow ? html`<${Sheet} colp=${D.colprof} r=${openRow} M=${M} canEdit=${canEdit} onAdj=${saveAdj} onInj=${saveInj} onOut=${saveOut} starred=${mine.has(openRow.k)} onStar=${toggleMine} H=${hist && hist.key===histKey ? hist.H : null} MK=${D.mkth||null} onClose=${()=>setOpen(null)} onCompare=${k=>{ const o = cmp[0] && cmp[0]!==k ? cmp[0] : cmp[1]!==k ? cmp[1] : null; setCmpK(o ? [k, o] : [k]); setOpen(null); go('compare'); }}/>` : null}</div>`;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
 window.__dvb = {rankAll};
