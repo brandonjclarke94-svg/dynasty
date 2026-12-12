@@ -519,6 +519,12 @@ details.how>summary{cursor:pointer;list-style:none}details.how>summary::after{co
 .mgr .mk{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px}
 .mgr .mk small{display:block;font-size:11px;color:var(--faint);margin-top:2px}
 @media (max-width:520px){.mgr .mk{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Inter reads about 5% larger than the old font at the same size: trim the base size so pages look as they did */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{font-size:13.75px}
+@media (max-width:759px){body{font-size:13.5px}.mono,.row .rk{letter-spacing:-.01em}}
+/* iPhone zooms into any text box or menu under 16px when it's tapped, and stays zoomed: keep them at 16px on touch screens */
+@media (pointer:coarse){input,select,textarea,.psearch input,select.sel,.search{font-size:16px!important}}
 td.nm{text-align:left!important;font-family:var(--f-body);color:var(--ink)}
 table:has(td.nm:nth-child(2)) th:nth-child(2){text-align:left}
 .subtabs .seg{background:none;border:0;padding:0;gap:6px}
