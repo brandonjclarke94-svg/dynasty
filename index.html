@@ -1708,13 +1708,19 @@ function CollegeProfile({C, n, pos, ath}){
     ['Yards per team pass att.', fmt(P.yp,2)+pc('yp', P.yp), 'final season, receiving yards / team pass attempts'],
     ath!=null ? ['Athleticism', (ath>=0?'+':'')+fmt(ath,1)+' SD', 'vs '+pos+'s at the combine'] : null];
   const cs = chips.filter(Boolean);
+  const XS = !q && P.X && P.X.length ? Object.fromEntries(P.X.map(x=>[x[0], x])) : null;
   const head = q ? html`<th>Yr</th><th>Team</th><th>Age</th><th>G</th><th>Att</th><th>Cmp %</th><th>Yds</th><th>YPA</th><th>Rush</th>`
-    : html`<th>Yr</th><th>Team</th><th>Age</th>${rb ? html`<th>Rush</th><th>Rush %</th>` : null}<th>Rec</th><th>Yds</th><th>Rec %</th><th>YPTPA</th>`;
+    : html`<th>Yr</th><th>Team</th><th>Age</th>${XS ? html`<th>G</th>` : null}${rb ? html`<th>Rush</th><th>Rush %</th>` : null}<th>Rec</th><th>Yds</th><th>Rec %</th><th>YPTPA</th>${XS && !rb ? html`<th>Y/R</th><th>Stars</th>` : null}`;
   const row = x => q ? html`<tr key=${x[0]}><td>${String(x[0]).slice(2)}</td><td>${x[1]}</td><td>${x[2]!=null ? fmt(x[2],1) : '–'}</td><td>${x[3]}</td><td>${x[4]}</td><td>${pct(x[5])}</td><td>${x[6]}</td><td>${fmt(x[7],2)}</td><td>${x[9]}</td></tr>`
     : html`<tr key=${x[0]}><td>${String(x[0]).slice(2)}</td><td>${x[1]}</td><td>${x[2]!=null ? fmt(x[2],1) : '–'}</td>${rb ? html`<td>${x[8]}</td><td>${pct(x[9])}</td>` : null}<td>${x[3]}</td><td>${x[4]}</td><td>${pct(x[5])}</td><td>${fmt(x[6],2)}</td></tr>`;
+  // context (Dec 11 2026): games he caught a pass in, yards per catch, and how much of the team's receiving went to teammates
+  // drafted in the top 64 (or projected there). Not used in the rankings: none of these improved on draft slot on 2017-25 classes.
+  const rowX = x => { const c = XS && XS[x[0]]; return html`<tr key=${x[0]}><td>${String(x[0]).slice(2)}</td><td>${x[1]}</td><td>${x[2]!=null ? fmt(x[2],1) : '–'}</td>${XS ? html`<td>${c ? c[1]+'/'+c[2] : '–'}</td>` : null}${rb ? html`<td>${x[8]}</td><td>${pct(x[9])}</td>` : null}<td>${x[3]}</td><td>${x[4]}</td><td>${pct(x[5])}</td><td>${fmt(x[6],2)}</td>${XS && !rb ? html`<td>${c ? fmt(c[5],1) : '–'}</td><td>${c && c[3] ? pct(c[3]) : '–'}</td>` : null}</tr>`; };
+  const lastX = XS ? P.X[P.X.length-1] : null, crowd = XS ? P.X.filter(x=>x[3] >= 0.3) : [];
   return html`<div class="sec"><span class="eyebrow">College profile · ${P.col}</span>
     <div class="cpchips">${cs.map(([a,b,c])=>html`<div key=${a} title=${c}><span>${a}</span><b class="mono">${b}</b></div>`)}</div>
-    <div class="tscroll"><table class="cmp"><thead><tr>${head}</tr></thead><tbody>${P.S.map(row)}</tbody></table></div>
+    <div class="tscroll"><table class="cmp"><thead><tr>${head}</tr></thead><tbody>${P.S.map(XS ? rowX : row)}</tbody></table></div>
+    ${XS ? html`<p class="note" style=${{margin:'4px 0 0'}}>G = games with a catch / team games. ${!rb ? 'Y/R = yards per catch. Stars = share of the team\'s receiving yards that went to teammates drafted (or projected) in the top 64. ' : ''}${crowd.length ? `He shared the ball with ${[...new Set(crowd.flatMap(x=>x[4]))].slice(0,3).join(', ')}: ${crowd.length>1 ? 'those seasons\' ' : ''}shares above are held down by that. ` : ''}${lastX && lastX[2] && lastX[1] <= lastX[2]-2 ? `Missed about ${lastX[2]-lastX[1]} games in his final season, which lowers his season totals and shares.` : ''}</p>` : null}
     ${P.cm && P.cm.length ? html`<div style=${{marginTop:10}}><b>Similar college profiles</b>
       <p class="note" style=${{margin:'2px 0 6px'}}>${pos}s drafted 2017-25 closest on ${P.pro ? 'projected ' : ''}draft slot, age and the measures above, and what they did in the NFL (PPR points a game, first two seasons; one for 2025 rookies).</p>
       <div class="tscroll"><table class="cmp"><thead><tr><th>Player</th><th>Class</th><th>Pick</th><th>NFL ppg</th><th>G</th></tr></thead><tbody>
