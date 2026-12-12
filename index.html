@@ -1237,7 +1237,7 @@ function lastDue(now){ const d = new Date(now); for(let i=0;i<8;i++){ const x = 
 function fmtSummary(c){
   const q = c.qb>=2 ? '2QB' : c.sf ? 'Superflex' : '1QB';
   const r = c.ppr===1 ? 'PPR' : c.ppr===0.5 ? 'Half PPR' : 'Standard';
-  return `${c.teams}-team · ${q} · ${r}${c.tep ? ' · TE +'+c.tep : ''}${c.ptd===6 ? ' · 6pt pass TD' : ''}${c.fd ? ' · first downs '+c.fd : ''}${c.fdRec||c.fdRush ? ' · 1st downs '+(c.fdRec===c.fdRush ? c.fdRec : 'rec '+(c.fdRec||0)+' / rush '+(c.fdRush||0)) : ''}${c.league==='redraft' ? ' · Redraft' : c.mode && c.mode!=='neutral' ? ' · '+MODES[c.mode].label : ''}`;
+  return `${c.teams}-team · ${q} · ${r}${c.tep ? ' · TE +'+c.tep : ''}${c.ptd===6 ? ' · 6pt pass TD' : ''}${c.fd ? ' · first downs '+c.fd : ''}${c.fdRec||c.fdRush ? ' · 1st downs '+(c.fdRec===c.fdRush ? c.fdRec : 'rec '+(c.fdRec||0)+' / rush '+(c.fdRush||0)) : ''}${c.fdPass ? ' · pass 1st down '+c.fdPass : ''}${c.league==='redraft' ? ' · Redraft' : c.mode && c.mode!=='neutral' ? ' · '+MODES[c.mode].label : ''}`;
 }
 
 /* ---------- small pieces ---------- */
@@ -1384,7 +1384,8 @@ function QuickFormat({cfg, setCfg, hasFd, go}){
         <${F_} label="TE premium"><${Seg} label="TE premium" value=${cfg.tep} onChange=${v=>set('tep',v)} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[0.75,'.75'],[1,'1']]}/></${F_}>
         <${F_} label="Passing TD"><${Seg} label="Passing TD" value=${cfg.ptd} onChange=${v=>set('ptd',v)} opts=${[[4,'4'],[5,'5'],[6,'6']]}/></${F_}>
         ${hasFd ? html`<${F_} label="Receiving first down"><${Seg} label="Receiving first down" value=${cfg.fdRec||0} onChange=${v=>setCfg({...cfg, fd:0, fdRec:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
-        <${F_} label="Rushing first down"><${Seg} label="Rushing first down" value=${cfg.fdRush||0} onChange=${v=>setCfg({...cfg, fd:0, fdRush:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>` : null}
+        <${F_} label="Rushing first down"><${Seg} label="Rushing first down" value=${cfg.fdRush||0} onChange=${v=>setCfg({...cfg, fd:0, fdRush:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
+        <${F_} label="Passing first down"><${Seg} label="Passing first down" value=${cfg.fdPass||0} onChange=${v=>setCfg({...cfg, fd:0, fdPass:v})} opts=${[[0,'0'],[0.1,'.1'],[0.2,'.2'],[0.5,'.5'],[1,'1']]}/></${F_}>` : null}
         <${F_} label="League type"><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>set('league',v)} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/></${F_}>
       </div>
       <p class="note" style=${{margin:'8px 0 0'}}>Values update as you change these. Roster slots, team direction and model dials: <button class="lnk" onClick=${()=>go('settings/format')}>all format settings</button>.</p></div>` : null}</div>`;
@@ -3306,7 +3307,8 @@ function FormatView({cfg, setCfg, def, canEdit, onSaveDef, hasFd}){
       <${F_} label="Interception"><${Seg} label="Interception" value=${cfg.int} onChange=${v=>set('int',v)} opts=${[[-1,'−1'],[-2,'−2']]}/></${F_}>
       <${F_} label="Fumble lost"><${Seg} label="Fumble lost" value=${cfg.fl} onChange=${v=>set('fl',v)} opts=${[[-1,'−1'],[-2,'−2']]}/></${F_}>
       ${hasFd ? html`<${F_} label="Receiving first down" hint="Points per catch that moves the chains."><${Seg} label="Receiving first down" value=${cfg.fdRec||0} onChange=${v=>setCfg({...cfg, fd:0, fdRec:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
-      <${F_} label="Rushing first down" hint="Points per run that moves the chains."><${Seg} label="Rushing first down" value=${cfg.fdRush||0} onChange=${v=>setCfg({...cfg, fd:0, fdRush:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>` : null}
+      <${F_} label="Rushing first down" hint="Points per run that moves the chains."><${Seg} label="Rushing first down" value=${cfg.fdRush||0} onChange=${v=>setCfg({...cfg, fd:0, fdRush:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
+      <${F_} label="Passing first down" hint="Points to the QB per completion that moves the chains."><${Seg} label="Passing first down" value=${cfg.fdPass||0} onChange=${v=>setCfg({...cfg, fd:0, fdPass:v})} opts=${[[0,'0'],[0.1,'.1'],[0.2,'.2'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>` : null}
     </div>
     <div class="panel fgrid"><h2>League type</h2>
       <${F_} label="Dynasty or redraft" hint="Redraft values only the rest of this season: points above a replacement starter, times games left."><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>set('league',v)} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/></${F_}>
