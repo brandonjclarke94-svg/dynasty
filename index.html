@@ -499,6 +499,14 @@ details.how>summary{cursor:pointer;list-style:none}details.how>summary::after{co
 .app.hassub{--stick:103px}
 @media (min-width:760px){.toolbar{top:var(--stick)!important}}
 .sec.verdict{border-color:var(--line2);background:var(--raised)}
+
+.main-col{overflow-x:clip}
+.qfmt{padding:0;overflow:hidden}
+.qfmt .qhead{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:0;background:none;color:var(--ink);text-align:left;padding:13px 16px}
+.qfmt .qhead b{display:block;font-size:14.5px;font-weight:650;margin-top:2px}
+.qfmt .qbody{padding:2px 16px 16px;border-top:1px solid var(--line);display:grid;gap:10px}
+.qgrid{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
+.qfmt .qbody>*{min-width:0}
 td.nm{text-align:left!important;font-family:var(--f-body);color:var(--ink)}
 table:has(td.nm:nth-child(2)) th:nth-child(2){text-align:left}
 .subtabs .seg{background:none;border:0;padding:0;gap:6px}
@@ -1205,7 +1213,7 @@ function lastDue(now){ const d = new Date(now); for(let i=0;i<8;i++){ const x = 
 function fmtSummary(c){
   const q = c.qb>=2 ? '2QB' : c.sf ? 'Superflex' : '1QB';
   const r = c.ppr===1 ? 'PPR' : c.ppr===0.5 ? 'Half PPR' : 'Standard';
-  return `${c.teams}-team · ${q} · ${r}${c.tep ? ' · TE +'+c.tep : ''}${c.ptd===6 ? ' · 6pt pass TD' : ''}${c.fd ? ' · first downs '+c.fd : ''}${c.league==='redraft' ? ' · Redraft' : c.mode && c.mode!=='neutral' ? ' · '+MODES[c.mode].label : ''}`;
+  return `${c.teams}-team · ${q} · ${r}${c.tep ? ' · TE +'+c.tep : ''}${c.ptd===6 ? ' · 6pt pass TD' : ''}${c.fd ? ' · first downs '+c.fd : ''}${c.fdRec||c.fdRush ? ' · 1st downs '+(c.fdRec===c.fdRush ? c.fdRec : 'rec '+(c.fdRec||0)+' / rush '+(c.fdRush||0)) : ''}${c.league==='redraft' ? ' · Redraft' : c.mode && c.mode!=='neutral' ? ' · '+MODES[c.mode].label : ''}`;
 }
 
 /* ---------- small pieces ---------- */
@@ -1337,7 +1345,27 @@ function Mini({rows, onOpen, right}){
   return html`<div class="mini">${rows.map((r,i)=>html`<button key=${r.k} onClick=${()=>onOpen(r)}>
     <span class="n">${r.rank}</span><span class="nm">${r.n}<small><${PosTag} p=${r.pos} n=${r.prank}/> · ${r.team||'FA'} · ${fmt(r.ageNow,1)}</small></span><span class="v">${right ? right(r) : fmtV(r.v)}</span></button>`)}</div>`;
 }
-function Dashboard({M, D, cfg, mine, onOpen, go}){
+// Format, changeable from Home: the settings that move values most, plus saved league profiles and a link to everything.
+function QuickFormat({cfg, setCfg, hasFd, go}){
+  const [open, setOpen] = useState(false), qbMode = cfg.qb>=2 ? '2qb' : cfg.sf ? 'sf' : '1qb';
+  const set = (k,v) => setCfg({...cfg, [k]:v});
+  const F_ = ({label, children}) => html`<div class="fld"><label>${label}</label>${children}</div>`;
+  return html`<div class="panel qfmt"><button class="qhead" aria-expanded=${open} onClick=${()=>setOpen(!open)}>
+      <span><span class="eyebrow">League format</span><b>${fmtSummary(cfg)}</b></span><span class="btn sm">${open ? 'Done' : 'Change'}</span></button>
+    ${open ? html`<div class="qbody"><${ProfilePick} cfg=${cfg} setCfg=${setCfg}/>
+      <div class="fgrid qgrid">
+        <${F_} label="Teams"><${Seg} label="Teams" value=${cfg.teams} onChange=${v=>set('teams',v)} opts=${[[8,'8'],[10,'10'],[12,'12'],[14,'14'],[16,'16']]}/></${F_}>
+        <${F_} label="Quarterbacks"><${Seg} label="Quarterbacks" value=${qbMode} onChange=${v=>setCfg({...cfg, qb:v==='2qb'?2:1, sf:v==='sf'?1:0})} opts=${[['1qb','1QB'],['sf','Superflex'],['2qb','2QB']]}/></${F_}>
+        <${F_} label="Per reception"><${Seg} label="Per reception" value=${cfg.ppr} onChange=${v=>set('ppr',v)} opts=${[[0,'0'],[0.5,'0.5'],[1,'1']]}/></${F_}>
+        <${F_} label="TE premium"><${Seg} label="TE premium" value=${cfg.tep} onChange=${v=>set('tep',v)} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[0.75,'.75'],[1,'1']]}/></${F_}>
+        <${F_} label="Passing TD"><${Seg} label="Passing TD" value=${cfg.ptd} onChange=${v=>set('ptd',v)} opts=${[[4,'4'],[5,'5'],[6,'6']]}/></${F_}>
+        ${hasFd ? html`<${F_} label="Receiving first down"><${Seg} label="Receiving first down" value=${cfg.fdRec||0} onChange=${v=>setCfg({...cfg, fd:0, fdRec:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
+        <${F_} label="Rushing first down"><${Seg} label="Rushing first down" value=${cfg.fdRush||0} onChange=${v=>setCfg({...cfg, fd:0, fdRush:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>` : null}
+        <${F_} label="League type"><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>set('league',v)} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/></${F_}>
+      </div>
+      <p class="note" style=${{margin:'8px 0 0'}}>Values update as you change these. Roster slots, team direction and model dials: <button class="lnk" onClick=${()=>go('settings/format')}>all format settings</button>.</p></div>` : null}</div>`;
+}
+function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
   if(!M || !M.rows.length) return html`<div class="panel empty"><b>No players yet</b><span>Player stats haven't been loaded yet.</span></div>`;
   const R = M.rows, top100 = R.slice(0,100), cols = {QB:'var(--qb)', RB:'var(--rb)', WR:'var(--wr)', TE:'var(--te)'};
   const byPos = POS.map(q=>({q, n:top100.filter(r=>r.pos===q).length, v:top100.filter(r=>r.pos===q).reduce((s,r)=>s+r.v,0)}));
@@ -1354,6 +1382,7 @@ function Dashboard({M, D, cfg, mine, onOpen, go}){
   const now = Date.now();
   return html`<div class="hero-strip"><div><div class="eyebrow">${fmtSummary(M.cfg)}</div><h1>${M.redraft ? 'Rest-of-season board' : 'Dynasty board'}</h1></div>
       <div class="controls"><span class="chip"><span class="dot"></span>Stats through week ${D.meta && D.meta.wk || '–'}${D.meta && D.meta.wkLive ? ` · week ${D.meta.wkLive.w}: ${D.meta.wkLive.done} of ${D.meta.wkLive.total} games in` : ''} · ${ago(D.meta && D.meta.at)}</span><button class="btn primary" onClick=${()=>go('board')}>Full rankings</button></div></div>
+    <${QuickFormat} cfg=${cfg} setCfg=${setCfg} go=${go} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))}/>
     <div class="tools">${[
       ['My League', 'Team report, road map and trade ideas', TABS[3][2], ()=>{ lsSet('dvb.tradeTab','report'); go('league'); }],
       ['Trade calculator', 'Weigh any deal in your format', ico(html`<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h1M14 11h1M9 15h1M14 15h1"/>`), ()=>{ lsSet('dvb.tradeTab','calc'); go('league'); }],
@@ -1824,7 +1853,7 @@ function leagueCfg(lg, hasFd){ const rp = lg.roster_positions||[], cnt = t => rp
   const c = {teams:Math.max(4, Math.min(32, lg.total_rosters||12)), qb:cnt('QB'), rb:cnt('RB'), wr:cnt('WR'), te:cnt('TE'), flex:cnt('FLEX')+cnt('WRRB_FLEX')+cnt('REC_FLEX'), sf:cnt('SUPER_FLEX'),
     ppr:nz(sc.rec, 1), tep:nz(sc.bonus_rec_te, 0), ptd:nz(sc.pass_td, 4), pyd:sc.pass_yd ? Math.round(1/sc.pass_yd) : 25, int:nz(sc.pass_int, -1), fl:nz(sc.fum_lost, -2),
     league:(lg.settings && lg.settings.type===0) ? 'redraft' : 'dynasty'};
-  if(hasFd) c.fd = ((sc.rec_fd||0) + (sc.rush_fd||0))/2;
+  if(hasFd){ c.fd = 0; c.fdRec = sc.rec_fd||0; c.fdRush = sc.rush_fd||0; c.fdPass = sc.pass_fd||0; }   // each type as the league scores it
   return c; }
 const lgSummary = lg => { const c = leagueCfg(lg, false); return `${c.teams} teams · ${c.qb>=2?'2QB':c.sf?'Superflex':'1QB'} · ${c.ppr===1?'PPR':c.ppr===0.5?'Half PPR':c.ppr?c.ppr+' PPR':'Standard'}${c.tep?' · TE+'+c.tep:''} · ${c.league==='redraft'?'Redraft':(lg.settings&&lg.settings.type===1)?'Keeper':'Dynasty'}`; };
 // Sleeper player id -> board key: the builder stores each player's Sleeper id; the separate map covers boards built before that
@@ -3177,7 +3206,8 @@ function FormatView({cfg, setCfg, def, canEdit, onSaveDef, hasFd}){
       <${F_} label="Passing yards per point"><${Seg} label="Passing yards per point" value=${cfg.pyd} onChange=${v=>set('pyd',v)} opts=${[[20,'20'],[25,'25']]}/></${F_}>
       <${F_} label="Interception"><${Seg} label="Interception" value=${cfg.int} onChange=${v=>set('int',v)} opts=${[[-1,'−1'],[-2,'−2']]}/></${F_}>
       <${F_} label="Fumble lost"><${Seg} label="Fumble lost" value=${cfg.fl} onChange=${v=>set('fl',v)} opts=${[[-1,'−1'],[-2,'−2']]}/></${F_}>
-      ${hasFd ? html`<${F_} label="First downs" hint="Rushing and receiving."><${Seg} label="First downs" value=${cfg.fd} onChange=${v=>set('fd',v)} opts=${[[0,'0'],[0.5,'0.5'],[1,'1']]}/></${F_}>` : null}
+      ${hasFd ? html`<${F_} label="Receiving first down" hint="Points per catch that moves the chains."><${Seg} label="Receiving first down" value=${cfg.fdRec||0} onChange=${v=>setCfg({...cfg, fd:0, fdRec:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>
+      <${F_} label="Rushing first down" hint="Points per run that moves the chains."><${Seg} label="Rushing first down" value=${cfg.fdRush||0} onChange=${v=>setCfg({...cfg, fd:0, fdRush:v})} opts=${[[0,'0'],[0.25,'.25'],[0.5,'.5'],[1,'1']]}/></${F_}>` : null}
     </div>
     <div class="panel fgrid"><h2>League type</h2>
       <${F_} label="Dynasty or redraft" hint="Redraft values only the rest of this season: points above a replacement starter, times games left."><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>set('league',v)} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/></${F_}>
@@ -3508,7 +3538,8 @@ function App(){
   useEffect(()=>{ if(ready) setLoaded(true); }, [ready]);
 
   const def = {...DEF, ...((D.defaults&&D.defaults.cfg)||{})};
-  const cfg = {...def, ...(cfgL||{})};
+  // first downs are scored separately by type (Dec 12 2026); an older single "first downs" setting becomes the same value for both
+  const cfg0 = {...def, ...(cfgL||{})}, cfg = cfg0.fd ? {...cfg0, fdRec:cfg0.fdRec||cfg0.fd, fdRush:cfg0.fdRush||cfg0.fd, fd:0} : cfg0;
   const setCfg = c => { setCfgL(c); lsSet('dvb.cfg', c); };
 
   const players = useMemo(()=>{
@@ -3601,7 +3632,7 @@ function App(){
   const pickProps = {M, classes:D.classes, canEdit, onClass:saveClass, pro:D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null, needPro:()=>setWantPro(true), rh:D.rkhist, colp:D.colprof};
   const H0 = hist && hist.key===histKey ? hist.H : null, oo = r=>setOpen(r.k);
   const page = !loaded ? html`<div class="panel empty"><b>Loading the board</b><span>Fetching the latest values.</span></div>`
-    : sec==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} mine=${mine} onOpen=${oo} go=${go}/>`
+    : sec==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} setCfg=${setCfg} mine=${mine} onOpen=${oo} go=${go}/>`
     : sec==='players' ? (cur==='rank' ? html`<${Board} rh=${D.rkhist} colp=${D.colprof} M=${M} status=${status} onOpen=${oo} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${pickProps.pro} needPro=${pickProps.needPro}/>`
       : cur==='market' ? html`<${Market} M=${M} players=${players} D=${D} cfg=${cfg} H=${H0} needH=${()=>setWantHist(true)} onOpen=${oo}/>`
       : cur==='chart' ? html`<${Chart} M=${M} mine=${mine} onOpen=${oo}/>`
