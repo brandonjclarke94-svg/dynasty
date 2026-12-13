@@ -725,6 +725,18 @@ const GF = 2;   // seasons of games until draft slot stops counting
 const LEVEL = 22000;   // the top 200 dynasty values always add up to this
 const TEP0 = 0.5;   // the fitted values already price in a +0.5 TE premium
 const DEPTH = 1.15;   // replacement sits a little below the last starter (bench depth)
+// Best ball (Dec 12 2026): lineups are set automatically after the games, so a bench player's big week counts. Simulated
+// 12-team 1QB full-PPR best-ball drafts 2021-25 (FantasyPros best-ball order, 18 rounds, real weekly scores), and compared each
+// player's real worth to his team with best ball vs the same rosters with lineups set ahead of time. Best ball was worth more
+// at every spot, and the further down a position the bigger the gain (depth scores). BBM: by position rank, measured in
+// starting spots at that position across the league (rank / starters), the best-ball / set-weekly value ratio.
+// Two things tested that did NOT help: a player's past week-to-week swings (they barely repeat year to year, r 0.09-0.16
+// beyond scoring level, and added nothing on top of expert ranks), and FantasyPros' best-ball expert ranks (no better than
+// their regular ranks in any of the 5 years).
+const BBM = {QB:[[0.29,1.08],[0.79,1.18],[1.54,1.41],[2.54,1.6]], RB:[[0.12,1.11],[0.32,1.12],[0.62,1.24],[1.02,1.4]],
+  WR:[[0.08,1.13],[0.23,1.18],[0.44,1.21],[0.73,1.24],[1.01,1.28]], TE:[[0.27,1.22],[0.73,1.33],[1.42,1.6],[2.35,1.79],[3.27,2.1]]};
+const bbMult = (q, x) => { const T = BBM[q]; if(!T) return 1; if(x<=T[0][0]) return T[0][1]; for(let i=1;i<T.length;i++) if(x<=T[i][0]) return T[i-1][1]+(x-T[i-1][0])*(T[i][1]-T[i-1][1])/(T[i][0]-T[i-1][0]); return T[T.length-1][1]; };
+const BB_BENCH = 0.43;
 // the format the shape was fitted in: 12 teams, superflex, full PPR, +0.5 TE premium
 const REF = {teams:12, qb:1, rb:2, wr:3, te:1, flex:1, sf:1, ppr:1, tep:0.5, ptd:4, pyd:25, int:-2, fl:-2, fd:0};
 
@@ -1106,6 +1118,8 @@ function applyMkt(out, C){ POS.forEach(q=>{ const T = C && C[q]; if(!T || T.leng
   const tot = [...out].sort((a,b)=>b.v-a.v).slice(0,200).reduce((a,r)=>a+r.v,0), f = tot>0 ? LEVEL/tot : 1;
   out.forEach(r=>{ r.v*=f; r.base*=f; r.st = {...r.st, value:r.st.value*f, yrs:(r.st.yrs||[]).map(y=>({...y, yv:y.yv*f})), mkt:(r.st.mkt||1)*f}; }); }
 function finishBoard(out, c, cfgIn, R, N, S, now, extra){
+  if(c.bb) POS.forEach(q=>{ const n = Math.max(1, (N&&N[q]) || 1); out.filter(r=>r.pos===q).sort((a,b)=>b.v-a.v).forEach((r,i)=>{ const f = bbMult(q, (i+1)/n);
+    r.bbF = f; r.v *= f; if(r.base!=null) r.base *= f; if(r.st){ r.st = {...r.st, bb:f}; if(r.st.value!=null) r.st.value *= f; if(r.st.yrs) r.st.yrs = r.st.yrs.map(y=>({...y, yv:y.yv*f})); } }); });
   // Value first. Players whose values round to the same number (most often the many 0s below replacement) are ordered by how close
   // their expected scoring is to replacement at their position, then by this season's scoring, then by expert rank.
   const gapR = r => r.st && r.st.redraft ? r.st.raw/10 : r.st && r.st.ppg!=null && r.st.R ? (r.st.ppg - r.st.R)/r.st.R : -9;   // redraft: how far below replacement over the games he has left
@@ -1253,7 +1267,7 @@ function lastDue(now){ const d = new Date(now); for(let i=0;i<8;i++){ const x = 
 function fmtSummary(c){
   const q = c.qb>=2 ? '2QB' : c.sf ? 'Superflex' : '1QB';
   const r = c.ppr===1 ? 'PPR' : c.ppr===0.5 ? 'Half PPR' : !c.ppr ? 'Standard' : c.ppr+' PPR';
-  return `${c.teams}-team · ${q} · ${r}${c.bRB ? ' · RB +'+c.bRB : ''}${c.bWR ? ' · WR +'+c.bWR : ''}${c.tep ? ' · TE +'+c.tep : ''}${c.ptd!==4 && c.ptd ? ' · '+c.ptd+'pt pass TD' : ''}${c.sack ? ' · sack '+c.sack : ''}${c.fd ? ' · first downs '+c.fd : ''}${c.fdRec||c.fdRush ? ' · 1st downs '+(c.fdRec===c.fdRush ? c.fdRec : 'rec '+(c.fdRec||0)+' / rush '+(c.fdRush||0)) : ''}${c.fdPass ? ' · pass 1st down '+c.fdPass : ''}${c.league==='redraft' ? ' · Redraft' : c.mode && c.mode!=='neutral' ? ' · '+MODES[c.mode].label : ''}`;
+  return `${c.teams}-team · ${q} · ${r}${c.bRB ? ' · RB +'+c.bRB : ''}${c.bWR ? ' · WR +'+c.bWR : ''}${c.tep ? ' · TE +'+c.tep : ''}${c.ptd!==4 && c.ptd ? ' · '+c.ptd+'pt pass TD' : ''}${c.sack ? ' · sack '+c.sack : ''}${c.fd ? ' · first downs '+c.fd : ''}${c.fdRec||c.fdRush ? ' · 1st downs '+(c.fdRec===c.fdRush ? c.fdRec : 'rec '+(c.fdRec||0)+' / rush '+(c.fdRush||0)) : ''}${c.fdPass ? ' · pass 1st down '+c.fdPass : ''}${c.bb ? ' · Best ball' : ''}${c.league==='redraft' ? ' · Redraft' : c.mode && c.mode!=='neutral' ? ' · '+MODES[c.mode].label : ''}`;
 }
 
 /* ---------- small pieces ---------- */
@@ -1311,7 +1325,7 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
   if(!M || !M.rows.length) return html`<div class="panel empty"><b>No players yet</b><span>Player stats haven't been loaded yet. They're pulled Monday, Tuesday and Friday evenings, after each slate of games.</span></div>`;
   if(pos==='PK'){ setTimeout(()=>setPos('ALL'),0); }
   const posOpts = [['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE'], ['MINE','★ Mine']];   // picks: Draft section
-  const modeBar = html`<div class="controls"><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>setCfg({...cfg, league:v})} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/>${red ? null : html`<${Seg} label="Team direction" value=${cfg.mode||'neutral'} onChange=${v=>setCfg({...cfg, mode:v})} opts=${[['win','Win now'],['neutral','Neutral'],['rebuild','Rebuild']]}/>`}</div>`;
+  const modeBar = html`<div class="controls"><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>setCfg({...cfg, league:v})} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/><${Seg} label="Lineups" value=${cfg.bb?1:0} onChange=${v=>setCfg({...cfg, bb:v})} opts=${[[0,'Set weekly'],[1,'Best ball']]}/>${red ? null : html`<${Seg} label="Team direction" value=${cfg.mode||'neutral'} onChange=${v=>setCfg({...cfg, mode:v})} opts=${[['win','Win now'],['neutral','Neutral'],['rebuild','Rebuild']]}/>`}</div>`;
   if(pos==='PK' && !red) return html`<div class="toolbar">${modeBar}<div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${posOpts}/></div></div><${Picks} M=${M} classes=${classes} canEdit=${canEdit} onClass=${onClass} pro=${pro} needPro=${needPro} rh=${rh} colp=${colp}/>`;
   const posView = pos!=='ALL' && pos!=='MINE', qq = normName(q);
   const mineR = r => posView ? r.prank : r.rank, ecrR = r => posView ? r.ecrPos : r.ecrRank;
@@ -1423,6 +1437,7 @@ function QuickFormat({cfg, setCfg, hasFd, go}){
         <${F_} label="Teams"><${Seg} label="Teams" value=${cfg.teams} onChange=${v=>set('teams',v)} opts=${[[8,'8'],[10,'10'],[12,'12'],[14,'14'],[16,'16']]}/></${F_}>
         <${F_} label="Quarterbacks"><${Seg} label="Quarterbacks" value=${qbMode} onChange=${v=>setCfg({...cfg, qb:v==='2qb'?2:1, sf:v==='sf'?1:0})} opts=${[['1qb','1QB'],['sf','Superflex'],['2qb','2QB']]}/></${F_}>
         <${F_} label="League type"><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>set('league',v)} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/></${F_}>
+        <${F_} label="Lineups"><${Seg} label="Lineups" value=${cfg.bb?1:0} onChange=${v=>set('bb',v)} opts=${[[0,'Set weekly'],[1,'Best ball']]}/></${F_}>
       </div>
       <${ScoringDials} cfg=${cfg} setCfg=${setCfg} hasFd=${hasFd} short=${true}/>
       <p class="note" style=${{margin:'8px 0 0'}}>Values update when you let go of a dial. Yards, touchdowns, turnovers, roster slots and team direction: <button class="lnk" onClick=${()=>go('settings/format')}>all format settings</button>. A connected Sleeper league sets all of this for you.</p></div>` : null}</div>`;
@@ -1916,10 +1931,10 @@ function leagueCfg(lg, hasFd){ const rp = lg.roster_positions||[], cnt = t => rp
     ppr:nz(sc.rec, 1), tep:nz(sc.bonus_rec_te, 0), bRB:nz(sc.bonus_rec_rb, 0), bWR:nz(sc.bonus_rec_wr, 0), ptd:nz(sc.pass_td, 4), pyd:sc.pass_yd ? Math.round(1/sc.pass_yd) : 25, int:nz(sc.pass_int, -1), fl:nz(sc.fum_lost, -2),
     sack:nz(sc.pass_sack, 0), rushYd:nz(sc.rush_yd, 0.1), recYd:nz(sc.rec_yd, 0.1), rushTd:nz(sc.rush_td, 6), recTd:nz(sc.rec_td, 6), rushAtt:nz(sc.rush_att, 0),
     bfdQB:nz(sc.bonus_fd_qb, 0), bfdRB:nz(sc.bonus_fd_rb, 0), bfdWR:nz(sc.bonus_fd_wr, 0), bfdTE:nz(sc.bonus_fd_te, 0),
-    league:(lg.settings && lg.settings.type===0) ? 'redraft' : 'dynasty'};
+    league:(lg.settings && lg.settings.type===0) ? 'redraft' : 'dynasty', bb:(lg.settings && lg.settings.best_ball) ? 1 : 0};
   if(hasFd){ c.fd = 0; c.fdRec = sc.rec_fd||0; c.fdRush = sc.rush_fd||0; c.fdPass = sc.pass_fd||0; }   // each type as the league scores it
   return c; }
-const lgSummary = lg => { const c = leagueCfg(lg, false); return `${c.teams} teams · ${c.qb>=2?'2QB':c.sf?'Superflex':'1QB'} · ${c.ppr===1?'PPR':c.ppr===0.5?'Half PPR':c.ppr?c.ppr+' PPR':'Standard'}${c.tep?' · TE+'+c.tep:''} · ${c.league==='redraft'?'Redraft':(lg.settings&&lg.settings.type===1)?'Keeper':'Dynasty'}`; };
+const lgSummary = lg => { const c = leagueCfg(lg, false); return `${c.teams} teams · ${c.qb>=2?'2QB':c.sf?'Superflex':'1QB'} · ${c.ppr===1?'PPR':c.ppr===0.5?'Half PPR':c.ppr?c.ppr+' PPR':'Standard'}${c.tep?' · TE+'+c.tep:''} · ${c.league==='redraft'?'Redraft':(lg.settings&&lg.settings.type===1)?'Keeper':'Dynasty'}${c.bb?' · Best ball':''}`; };
 // Sleeper player id -> board key: the builder stores each player's Sleeper id; the separate map covers boards built before that
 // what the market pays: the board value at the player's expert-consensus rank (other managers trade on consensus)
 // what the market pays. With FantasyCalc (public values from real dynasty trades, fetched daily for each QB count, team count
@@ -1948,6 +1963,9 @@ function marketFn(M, fc, idx){
 function lineup(rows, c, val){ const s = rows.filter(r=>r.pos!=='PK').slice().sort((a,b)=>val(b)-val(a)), used = new Set(), by = {QB:0,RB:0,WR:0,TE:0}; let tot = 0;
   const take = (ok, n) => { for(let i=0; i<s.length && n>0; i++){ const r = s[i]; if(used.has(r) || !ok(r.pos)) continue; used.add(r); n--; const v = val(r); tot += v; by[r.pos] += v; } };
   take(p=>p==='QB', c.qb); take(p=>p==='RB', c.rb); take(p=>p==='WR', c.wr); take(p=>p==='TE', c.te); take(p=>p!=='QB', c.flex); take(()=>true, c.sf);
+  // best ball: the bench scores too (its best weeks replace a starter's). Simulated 2021-25 best-ball leagues: a team's season
+  // total tracked its starters' value plus 0.43x its bench's value (fit 0.83 -> 0.91 with the bench counted)
+  if(c.bb) s.forEach(r=>{ if(!used.has(r)){ const v = Math.max(0, val(r)); tot += BB_BENCH*v; } });
   return {tot, by, used}; }
 // teams of a loaded league: rosters on this board's values, plus draft picks (own picks unless traded; next year's slot guessed from the standings)
 function leagueTeams(L, M, idx, now){
@@ -3343,6 +3361,7 @@ function FormatView({cfg, setCfg, def, canEdit, onSaveDef, hasFd}){
     </div>
     <div class="panel fgrid"><h2>League type</h2>
       <${F_} label="Dynasty or redraft" hint="Redraft values only the rest of this season: points above a replacement starter, times games left."><${Seg} label="League type" value=${cfg.league||'dynasty'} onChange=${v=>set('league',v)} opts=${[['dynasty','Dynasty'],['redraft','Redraft']]}/></${F_}>
+      <${F_} label="Best ball" hint="Lineups set automatically after the games (best score counts). Bench players' big weeks count, so depth is worth more: replacement level sits much deeper (backtested on simulated best-ball drafts, 2021-25)."><${Seg} label="Lineups" value=${cfg.bb?1:0} onChange=${v=>set('bb',v)} opts=${[[0,'Set weekly'],[1,'Best ball']]}/></${F_}>
     </div>
     <div class="panel fgrid"><h2>Team direction</h2>
       <${F_} label="Where your team is" hint="Win now favours players who produce this season and next; rebuild favours young players and picks whose value lands two or more years out. Neutral weighs every season the same."><${Seg} label="Team direction" value=${cfg.mode||'neutral'} onChange=${v=>set('mode',v)} opts=${[['win','Win now'],['neutral','Neutral'],['rebuild','Rebuild']]}/></${F_}>
