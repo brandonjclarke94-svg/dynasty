@@ -4,37 +4,45 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
 <style>
-/* Design system (ui-ux-pro-max, "Data-Dense Dashboard", density 8/10): Fira Sans for text, Fira Code for every number,
-   blue for data and actions, amber reserved for the elite tiers, position colour only as a thin marker.
-   Light and dark both supported: follows the device unless the viewer picks one (data-theme on <html>, saved per device).
-   Patterns adapted from 21st.dev: Spark Table (per-row trend line + tinted change chips) and Bottom Nav Bar (floating pill,
-   active tab expands to show its label). */
+/* ============================================================================================================
+   DESIGN SYSTEM · "Terminal" (Dec 13 2026): a trading-terminal feel for a fantasy product. Dense, precise, quiet.
+   - Surfaces: ink-navy layers (background → sidebar → cards → elevated), hairline borders, almost no shadow.
+   - Gold (#D6AD59) is the accent: the active thing, the selected thing, the elite tier. Never a fill for data.
+   - Steel blue (--data) carries neutral chart data; green/red only mean up/down; position colours only mark position.
+   - Type: Inter for words, JetBrains Mono for every number and for terminal labels (uppercase, tracked).
+   - Radius 10 (cards) / 6 (controls, chips); spacing on a 4px grid.
+   Light theme mirrors it on paper-white with a deeper gold for contrast.
+   ============================================================================================================ */
 :root{
-  --bg:#F3F5F9; --bg2:#EBEFF5; --surface:#FFFFFF; --raised:#F5F7FB; --hover:#EDF2FA; --line:#E2E7EF; --line2:#CDD5E1;
-  --ink:#0B1220; --ink2:#2F3B52; --muted:#5A6780; --faint:#8C97AB;
-  --accent:#2563EB; --accent-ink:#FFFFFF; --accent-soft:rgba(37,99,235,.10);
-  --gold:#B45309; --gold-soft:rgba(217,119,6,.12);
-  --qb:#D9466F; --rb:#0E9F7E; --wr:#2F6FE0; --te:#D97706; --pk:#7C8798;
-  --good:#15803D; --good-bg:rgba(21,128,61,.10); --warn:#B45309; --warn-bg:rgba(217,119,6,.12); --bad:#C42B2B; --bad-bg:rgba(196,43,43,.09);
-  --shadow:0 1px 2px rgba(11,18,32,.05), 0 6px 20px rgba(11,18,32,.05);
-  --glass:rgba(243,245,249,.86); --scrim:rgba(11,18,32,.42); --glow:rgba(37,99,235,.07);
-  --r:12px; --ease:cubic-bezier(.2,.7,.2,1);
+  --bg:#F3F4F7; --bg2:#EAECF1; --surface:#FFFFFF; --raised:#F6F7FA; --hover:#EEF1F6; --line:#DFE3EA; --line2:#C9D0DB;
+  --ink:#0C121F; --ink2:#2E3748; --muted:#596476; --faint:#8A94A6;
+  --accent:#8C6516; --accent-ink:#FFFFFF; --accent-soft:rgba(140,101,22,.10);
+  --gold:#8C6516; --gold-soft:rgba(140,101,22,.10);
+  --data:#2F5FB3; --data-soft:rgba(47,95,179,.12);
+  --qb:#C9415E; --rb:#0E8F74; --wr:#2F6BD0; --te:#C76A1E; --pk:#768196;
+  --good:#12895A; --good-bg:rgba(18,137,90,.10); --warn:#B76A0B; --warn-bg:rgba(183,106,11,.11); --bad:#C93A3A; --bad-bg:rgba(201,58,58,.09);
+  --shadow:0 1px 2px rgba(12,18,31,.05);
+  --shadow-pop:0 16px 40px rgba(12,18,31,.16);
+  --glass:rgba(243,244,247,.88); --scrim:rgba(12,18,31,.42); --glow:transparent;
+  --r:10px; --r-sm:6px; --ease:cubic-bezier(.2,.7,.2,1);
   --f-display:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
   --f-body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
   --f-mono:'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,monospace;
-  --sa:#2563EB; --sb:#9333EA;
+  --sa:#8C6516; --sb:#2F5FB3;
   color-scheme:light;
 }
 :root:not([data-theme="light"]){
-  --bg:#070B14; --bg2:#0A1020; --surface:#0F1729; --raised:#141E33; --hover:#18243D; --line:#1C2740; --line2:#2A3855;
-  --ink:#EAF0FA; --ink2:#BAC5D9; --muted:#8592AA; --faint:#56637C;
-  --accent:#5B9BFF; --accent-ink:#04101F; --accent-soft:rgba(91,155,255,.14);
-  --gold:#F5B544; --gold-soft:rgba(245,181,68,.13);
-  --qb:#F0789A; --rb:#3FD0AE; --wr:#6EA9FA; --te:#F2AE57; --pk:#9AA5B6;
-  --good:#3DD68C; --good-bg:rgba(61,214,140,.12); --warn:#F0B44E; --warn-bg:rgba(240,180,78,.13); --bad:#FF7A7A; --bad-bg:rgba(255,122,122,.12);
-  --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 12px 32px rgba(0,0,0,.38);
-  --glass:rgba(7,11,20,.86); --scrim:rgba(2,4,10,.66); --glow:rgba(91,155,255,.10);
-  --sa:#5B9BFF; --sb:#C792EA;
+  --bg:#090D16; --bg2:#0E1421; --surface:#141C2B; --raised:#1A2536; --hover:#1E2A3E; --line:#202B3D; --line2:#2C3A51;
+  --ink:#F4F6FA; --ink2:#C2C9D5; --muted:#8995A8; --faint:#5D687B;
+  --accent:#D6AD59; --accent-ink:#17120A; --accent-soft:rgba(214,173,89,.12);
+  --gold:#D6AD59; --gold-soft:rgba(214,173,89,.12);
+  --data:#7FA7E8; --data-soft:rgba(127,167,232,.14);
+  --qb:#E8798F; --rb:#3CC7A5; --wr:#6FA3EE; --te:#E8935B; --pk:#8A95A8;
+  --good:#36C98F; --good-bg:rgba(54,201,143,.12); --warn:#EBA548; --warn-bg:rgba(235,165,72,.12); --bad:#F06464; --bad-bg:rgba(240,100,100,.12);
+  --shadow:0 1px 0 rgba(255,255,255,.025) inset;
+  --shadow-pop:0 18px 48px rgba(0,0,0,.5);
+  --glass:rgba(9,13,22,.88); --scrim:rgba(3,5,10,.7); --glow:transparent;
+  --sa:#D6AD59; --sb:#7FA7E8;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -223,7 +231,7 @@ div.row{cursor:default}
 .tiles b{font-family:var(--f-mono);font-size:19px;font-weight:600;line-height:1.2}
 .tiles em{font-style:normal;font-size:11.5px;color:var(--muted)}
 .sheettiles{margin:14px 0 6px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.sheettiles .hero{grid-column:1/-1;background:linear-gradient(135deg,rgba(91,140,255,.16),rgba(91,140,255,.04));border-color:rgba(91,140,255,.35)}
+.sheettiles .hero{grid-column:1/-1}
 .sheettiles .hero b{font-size:40px;color:var(--ink)}
 @media (min-width:520px){.sheettiles{grid-template-columns:1.4fr repeat(4,minmax(0,1fr))}.sheettiles .hero{grid-column:auto}}
 .minesum .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -413,7 +421,7 @@ nav.tabs button:active{background:var(--hover)}
 }
 
 /* ---------- Redesign layer (Nov 2026): Fira type, light + dark, 21st.dev spark rows and pill nav ---------- */
-body{font-size:14.5px;line-height:1.5;background-image:radial-gradient(1100px 380px at 75% -120px, var(--glow), transparent 70%)}
+body{font-size:14.5px;line-height:1.5}
 .mark{font-family:var(--f-mono);font-weight:700;font-size:13px;letter-spacing:0;background:var(--accent);color:var(--accent-ink);border-radius:9px}
 .brand b{font-weight:700;font-size:17px;letter-spacing:-.01em;text-transform:none}
 .brand b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -430,12 +438,12 @@ body{font-size:14.5px;line-height:1.5;background-image:radial-gradient(1100px 38
 .chart-grid .ch{font-family:var(--f-body);font-weight:700;font-size:13px;letter-spacing:.06em}
 .kpi b,.tiles b,.row .val b{letter-spacing:-.01em}
 .kpi{position:relative;overflow:hidden}
-.kpi::after{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,var(--accent),transparent 70%);opacity:.7}
+
 .tbl,.panel,.kpi{border-color:var(--line)}
 .dtabs button[aria-current="page"]{background:var(--accent-soft);color:var(--accent);box-shadow:none}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line2),0 1px 2px rgba(0,0,0,.12)}
 .btn.primary{box-shadow:0 1px 2px rgba(0,0,0,.12)}
-.sheettiles .hero{background:linear-gradient(135deg,var(--accent-soft),transparent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+
 .mix i{color:#0A0C0F}
 button.row{cursor:pointer}
 .row:focus-visible{outline-offset:-2px}
@@ -650,6 +658,266 @@ header.top{display:none}
   .pagehead .ptabs button[aria-current="page"]{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
   main{padding-block:18px 48px}
 }
+
+/* ============================================================================================================
+   TERMINAL LAYER (Dec 13 2026) — component styling on top of the tokens. Later rules win over the older layers above.
+   ============================================================================================================ */
+body{font-size:13.75px;line-height:1.5;font-feature-settings:"cv11","ss01"}
+@media (max-width:759px){body{font-size:13.5px}}
+::selection{background:var(--accent-soft);color:var(--ink)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-sm)}
+.mono,td,.kpi b,.tiles b,.row .val b,.row .rk{font-variant-numeric:tabular-nums slashed-zero}
+
+/* terminal labels: small, mono, tracked */
+.eyebrow,.thead,th,.tiles span,.tier,.lab,.panel h3,.kpi .eyebrow,.side .lab,.tfsides .lbl,.lgm span,.kv3 span,.tfstats span,.cpchips span{
+  font-family:var(--f-mono)!important;font-size:10.5px!important;font-weight:600!important;letter-spacing:.1em!important;text-transform:uppercase;color:var(--muted)}
+.panel h3{margin:18px 0 8px;color:var(--ink2)}
+
+/* ---------- shell ---------- */
+.mark{width:30px;height:30px;border-radius:7px;background:var(--accent);color:var(--accent-ink);font-family:var(--f-mono);font-weight:800;font-size:12.5px;letter-spacing:-.02em;
+  display:grid;place-items:center;box-shadow:inset 0 -2px 0 rgba(0,0,0,.18)}
+@media (min-width:1024px){
+  .app{grid-template-columns:240px minmax(0,1fr)}
+  aside.side{background:var(--bg2);border-right:1px solid var(--line);padding:16px 12px 12px;gap:14px}
+  .side .brandrow{padding:2px 4px 10px;border-bottom:1px solid var(--line)}
+  .side .brandrow b{font-size:14px!important;letter-spacing:.01em!important}
+  .side .brandrow small{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.02em;color:var(--muted)}
+  .side .it{font-size:13.5px;font-weight:550;padding:8px 10px;border-radius:7px;color:var(--ink2)}
+  .side .it svg{width:17px;height:17px}
+  .side .it[aria-current="page"]{background:var(--raised);box-shadow:inset 0 0 0 1px var(--line2);color:var(--ink)}
+  .side .it[aria-current="page"] svg{color:var(--accent)}
+  .side .it[aria-current="page"]::before{left:-12px;top:7px;bottom:7px;background:var(--accent)}
+  .side .subs{margin:2px 0 6px 27px}
+  .side .subs button{font-size:12.75px;padding:5px 10px}
+  .side .subs button[aria-current="page"]{background:none;color:var(--accent);font-weight:600}
+  .side .subs button[aria-current="page"]::before{content:"›";margin-right:6px;margin-left:-12px;color:var(--accent)}
+  .main-col main.wrap{max-width:1320px;padding-left:28px;padding-right:28px}
+  .pagehead{padding-top:18px;padding-bottom:2px;border-bottom:1px solid var(--line);margin-bottom:2px;padding-bottom:14px}
+  .pagehead h1{font-size:24px;font-weight:700;letter-spacing:-.02em}
+  .pagehead h1 span{color:var(--faint)!important}
+  .pagehead p{font-size:13px}
+  .pagehead .ptabs{gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+  .pagehead .ptabs button{border:0;border-right:1px solid var(--line);border-radius:0;padding:7px 14px;font-size:12.5px;background:none}
+  .pagehead .ptabs button:last-child{border-right:0}
+  .pagehead .ptabs button[aria-current="page"]{background:var(--raised);color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent);border-color:var(--line)}
+}
+.psearch input{background:var(--surface);border-color:var(--line);border-radius:8px;font-size:13px}
+.psearch input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.psearch .res{border-radius:10px;box-shadow:var(--shadow-pop);border-color:var(--line2)}
+.psearch kbd{border-radius:4px}
+.hbtn,.themebtn{border-radius:8px;background:var(--surface);border-color:var(--line)}
+.mhead{background:var(--glass)}
+.mhead .ttl b{font-size:15.5px}
+.mhead .ttl small{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.02em}
+.subnav button{border-radius:6px;font-size:12.75px;padding:6px 11px}
+.subnav button[aria-current="page"]{background:var(--raised);color:var(--ink);border-color:var(--line2);box-shadow:inset 0 -2px 0 var(--accent)}
+/* phone bottom bar: dark slab, gold for the current section */
+@media (max-width:899.98px){
+  nav.tabs{background:color-mix(in srgb,var(--bg2) 92%,transparent);border-color:var(--line2);box-shadow:var(--shadow-pop)}
+  nav.tabs button[aria-current="page"]{background:var(--accent-soft);color:var(--accent)}
+  nav.tabs button[aria-current="page"] svg,nav.tabs button[aria-current="page"] span{color:var(--accent)}
+}
+
+/* ---------- ticker: live status + movers, top of every page ---------- */
+.ticker{display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:var(--bg2);font-family:var(--f-mono);font-size:11px;letter-spacing:.02em;color:var(--muted);height:30px;min-width:0}
+.ticker .tk-l{display:flex;align-items:center;gap:10px;padding:0 12px;border-right:1px solid var(--line);white-space:nowrap;flex-shrink:0}
+.ticker .live{display:inline-flex;align-items:center;gap:6px;color:var(--good);font-weight:700}
+.ticker .live i{width:6px;height:6px;border-radius:50%;background:var(--good);box-shadow:0 0 0 3px var(--good-bg);animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+.ticker .tk-m{flex:1;min-width:0;overflow:hidden;position:relative;mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
+.ticker .tk-run{display:inline-flex;gap:0;white-space:nowrap;height:100%;align-items:center;animation:tick 70s linear infinite;padding-left:12px}
+.ticker:hover .tk-run{animation-play-state:paused}
+@keyframes tick{to{transform:translateX(-50%)}}
+.ticker .tk-i{display:inline-flex;align-items:center;gap:6px;padding:0 14px;border-right:1px solid var(--line);height:16px;border:0;background:none;font:inherit;color:inherit;cursor:pointer}
+.ticker .tk-i b{color:var(--ink);font-weight:600}
+.ticker .tk-i .p{color:var(--faint)}
+.ticker .tk-i .up{color:var(--good)} .ticker .tk-i .dn{color:var(--bad)}
+.ticker .tk-r{display:flex;align-items:center;padding:0 12px;border-left:1px solid var(--line);white-space:nowrap;flex-shrink:0}
+@media (max-width:759px){.ticker .tk-r{display:none}.ticker .tk-l .fmt{display:none}}
+@media (prefers-reduced-motion: reduce){.ticker .tk-run{animation:none}.ticker .tk-m{overflow-x:auto}}
+.mhead + .ticker,.ticker{position:relative;z-index:5}
+
+/* ---------- surfaces ---------- */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 16px 14px;box-shadow:var(--shadow)}
+.panel h2,.h2{font-size:15.5px;font-weight:650;letter-spacing:-.005em;margin:0 0 3px;line-height:1.3}
+.panel>h2:first-child{display:flex;align-items:center;gap:8px}
+.panel>h2:first-child::before{content:"";width:3px;height:14px;border-radius:2px;background:var(--accent);flex-shrink:0}
+.sub{font-size:12.75px;color:var(--muted)}
+.note{font-size:12.25px;color:var(--muted)}
+.empty b{font-size:17px}
+p{max-width:78ch}
+
+/* ---------- controls ---------- */
+.seg{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px}
+.seg button{border-radius:6px;font-size:12.5px;font-weight:550;padding:6px 11px;color:var(--muted)}
+.seg button:hover{color:var(--ink);background:var(--hover)}
+.seg button[aria-pressed="true"]{background:var(--raised);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2),inset 0 -2px 0 var(--accent)}
+.subtabs .seg{background:var(--bg2);border:1px solid var(--line);padding:2px;gap:2px;border-radius:8px}
+.subtabs .seg button{border:0;border-radius:6px;padding:7px 13px;background:none}
+.subtabs .seg button[aria-pressed="true"]{background:var(--raised);color:var(--ink);border:0;box-shadow:inset 0 0 0 1px var(--line2),inset 0 -2px 0 var(--accent)}
+.subtabs{justify-content:flex-start}
+.btn{border-radius:7px;border-color:var(--line2);background:var(--raised);font-weight:600;font-size:12.75px;padding:7px 13px}
+.btn:hover{background:var(--hover);border-color:color-mix(in srgb,var(--accent) 35%,var(--line2))}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:inset 0 -2px 0 rgba(0,0,0,.15)}
+.btn.primary:hover{filter:brightness(1.06);border-color:var(--accent)}
+.btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.search,select.sel,.panel input[type=text],.panel input[type=number],.panel input[type=search],.panel select:not(.kround){border-radius:7px;border-color:var(--line);background:var(--bg2);font-size:12.75px}
+.search:focus,select.sel:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+select.sel{font-weight:550}
+.dial{background:var(--raised);border-color:var(--line);border-radius:8px}
+.dial .dh span{font-size:12.75px}
+.dial .dh b{font-family:var(--f-mono);font-size:14px;color:var(--accent)}
+.dial .db{border-radius:7px;background:var(--surface)}
+.dial input[type=range]{accent-color:var(--accent)}
+.lgbtn{border-radius:8px;border-color:var(--line)} .lgbtn:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.lnk{color:var(--accent)} a{color:var(--accent)}
+
+/* ---------- chips & tags ---------- */
+.chip{border-radius:6px;font-family:var(--f-mono);font-size:11px;letter-spacing:.02em;background:var(--surface);border-color:var(--line)}
+.tag{border-radius:4px;font-family:var(--f-mono);font-size:10.5px;font-weight:600;letter-spacing:.04em;padding:2px 6px}
+.tm{border-radius:4px;font-size:10.5px;padding:1px 5px;letter-spacing:.04em}
+.pos{font-size:11.5px;font-weight:600}
+.pos::before{width:3px;height:11px}
+.chg{border-radius:4px;font-size:11px}
+.mkt{border-radius:4px;font-size:10.5px}
+.star{color:var(--accent)}
+
+/* ---------- tables (all) ---------- */
+table{font-size:12.75px}
+th{font-size:10px!important;padding:8px 8px;border-bottom:1px solid var(--line2);background:var(--bg2);position:relative}
+td{padding:7px 8px;border-bottom:1px solid var(--line);color:var(--ink2)}
+tbody tr:hover td{background:var(--hover)}
+tr.me td,table.cmp tr.me td{color:var(--accent)}
+.tscroll,.tblwrap{border:1px solid var(--line);border-radius:8px;overflow:auto}
+.tscroll table,.tblwrap table{margin:0}
+.tscroll tr:last-child td,.tblwrap tr:last-child td{border-bottom:0}
+
+/* ---------- rankings ---------- */
+.toolbar{background:color-mix(in srgb,var(--bg) 90%,transparent);border-bottom:1px solid var(--line);padding:10px 16px 12px}
+@media (min-width:1024px){.toolbar{margin-inline:-28px;padding-inline:28px}}
+.tbl{border-radius:var(--r);border-color:var(--line);box-shadow:none;background:var(--surface)}
+.thead{background:var(--bg2);padding:8px 14px;border-bottom:1px solid var(--line2)}
+.thead button.on{color:var(--accent)}
+.row{padding:8px 14px;border-bottom:1px solid var(--line)}
+button.row:hover{background:var(--hover)}
+button.row:hover .nm{color:var(--accent)}
+.row::before{left:0;top:0;bottom:0;width:2px;border-radius:0}
+.row.elite::before{background:var(--accent)}
+.row .rk{font-size:14px;color:var(--faint);font-weight:600}
+.row.elite .rk{color:var(--accent)}
+.row .nm{font-size:13.75px;font-weight:600;display:flex;align-items:center;gap:8px;min-width:0}
+.row .nm .nmt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .nm .tmi{display:none}
+.row .meta{margin-top:3px;font-size:11.5px;gap:6px}
+.row .val b{font-size:14.5px;font-weight:650;color:var(--ink)}
+.row.elite .val b{color:var(--accent)}
+.row .bar{height:3px;border-radius:2px;background:var(--line);border:0}
+.row .bar i{border-radius:2px;opacity:.85}
+.c{font-size:12px}
+.tier{background:var(--bg);padding:7px 14px;border-bottom:1px solid var(--line);gap:10px}
+.tier .tn{display:inline-grid;place-items:center;min-width:28px;height:18px;padding:0 6px;border-radius:4px;background:var(--raised);border:1px solid var(--line2);color:var(--ink2);font-weight:700;letter-spacing:.04em}
+.tier.gold .tn{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tier .tr{color:var(--muted);font-weight:500;letter-spacing:.04em;text-transform:none}
+.tier .tc{margin-left:auto;order:3;color:var(--faint);font-weight:500;letter-spacing:.04em;text-transform:none}
+.tier::after{order:2}
+@media (min-width:760px){
+  .thead,.tbl .row{grid-template-columns:46px minmax(0,1fr) 58px 48px 104px 172px 70px 84px}
+  .row{padding:6px 14px;min-height:42px}
+  .row.notags .meta{display:none}
+  .row .nm .tmi{display:inline-flex}
+  .row .meta .tmm{display:none}
+}
+
+/* ---------- KPI strip & home ---------- */
+.hero-strip{padding:4px 0 2px}
+.hero-strip h1{font-size:clamp(24px,4vw,32px);font-weight:700;letter-spacing:-.025em}
+.hero-strip .eyebrow{color:var(--accent)!important}
+.kpis{gap:0;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);overflow:hidden}
+.kpi{border:0;border-radius:0;box-shadow:none;background:none;padding:12px 16px;border-right:1px solid var(--line)}
+.kpi:last-child{border-right:0}
+@media (max-width:699px){.kpi:nth-child(2n){border-right:0}.kpi:nth-child(-n+2){border-bottom:1px solid var(--line)}}
+.kpi b{font-size:21px;font-weight:650}
+.kpi em{font-size:11.5px}
+.tools{gap:10px}
+.tool{border-radius:var(--r);box-shadow:none;background:var(--surface);padding:12px 14px}
+.tool:hover{transform:none;border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:var(--raised)}
+.tool .ic{border-radius:7px;background:var(--accent-soft);color:var(--accent)}
+.tool b{font-size:13.5px;font-weight:650}
+.mini button{padding:7px 4px;border-radius:0}
+.mini button:hover{background:var(--hover)}
+.mini .n{font-size:12.5px;color:var(--faint)}
+.mini .nm{font-size:13.25px}
+.mini .v{font-size:12.75px;color:var(--ink)}
+.stack{height:8px;border-radius:2px;gap:1px;background:none}
+.stack i:first-child{border-radius:2px 0 0 2px}.stack i:last-child{border-radius:0 2px 2px 0}
+.ladder .tr{height:6px;border-radius:2px}
+.ladder .tr i{background:var(--data);border-radius:2px}
+.ladder .tr i.g{background:var(--accent)}
+.qfmt .qhead b{font-family:var(--f-mono);font-size:12.5px;font-weight:600;letter-spacing:.01em}
+
+/* ---------- player sheet ---------- */
+.sheet{background:var(--bg);border-color:var(--line2);box-shadow:var(--shadow-pop)}
+@media (min-width:900px){.sheet{max-width:600px}}
+.sheet h2{font-size:28px;font-weight:700;letter-spacing:-.025em}
+.sec{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.tiles>div{background:var(--surface);border-color:var(--line);border-radius:8px}
+.tiles b{font-size:18px;font-weight:650}
+.sheettiles .hero{background:var(--surface);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:inset 3px 0 0 var(--accent)}
+.sheettiles .hero b{color:var(--accent);font-size:38px;letter-spacing:-.03em}
+.vchip{border-radius:6px;background:var(--surface)}
+.vchip b{font-family:var(--f-mono)}
+.eq{border-radius:6px;background:var(--bg2)}
+.step .n{color:var(--accent)}
+.verdict{border-radius:8px}
+
+/* ---------- charts ---------- */
+.chart{background:var(--surface);border-color:var(--line);border-radius:8px}
+.chart text{font-family:var(--f-mono);fill:var(--muted)}
+.yrs i{background:var(--data);border-radius:2px 2px 0 0}
+.prog i{background:var(--accent)}
+.accb .bar.me{background:var(--data);color:#0A1220}
+.lgb.me .bar i.st{background:var(--accent)} .lgb.me .bar i.all{background:var(--accent-soft)}
+.ushare .ub.after{background:var(--data)}
+.hleg .lb{border-color:var(--data)}
+.rq circle.me{fill:var(--accent)} .rqme{fill:var(--accent)}
+.road li{border-left-color:var(--accent)}
+.pbar,.bar{border-radius:3px}
+.chart-grid{border-radius:8px}
+.chart-grid .ch{background:var(--bg2);font-family:var(--f-mono);font-size:11.5px;letter-spacing:.08em}
+.chart-grid .cv{color:var(--accent)}
+.band .bh{color:var(--accent)}
+.ce{border-radius:6px}
+.ce.my{box-shadow:inset 0 0 0 1px var(--accent)}
+
+/* ---------- league tools ---------- */
+.kv3 div,.tfstats div,.lgm div,.cpchips>div,.lgt,.tfsides li,.pick,.kcard{border-radius:8px;border-color:var(--line);background:var(--raised)}
+.kv3 b,.tfstats b,.lgm b,.cpchips b{font-family:var(--f-mono);font-weight:650}
+.kcard.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.kv b{color:var(--ink)}
+.mgr.me{border-color:color-mix(in srgb,var(--accent) 50%,var(--line));box-shadow:inset 3px 0 0 var(--accent)}
+.mgr .pitch{color:var(--accent);background:var(--accent-soft);border-radius:6px}
+.side.s0{border-top-color:var(--sa)} .side.s1{border-top-color:var(--sb)}
+.sugg{border-radius:8px}
+.mix{border-radius:4px}
+.grd{border-radius:4px;font-family:var(--f-mono)}
+
+/* ---------- motion ---------- */
+.panel,.tool,.btn,.seg button,.row,.mini button{transition:background .14s var(--ease),border-color .14s,color .14s,box-shadow .14s}
+@media (prefers-reduced-motion: reduce){.ticker .live i{animation:none}}
+
+/* refinements after first screenshots */
+.row.elite .val b{color:var(--ink)}
+@media (max-width:759px){
+  .thead,.row{grid-template-columns:26px minmax(0,1fr) 70px;gap:10px}
+  .row{padding:9px 12px}
+  .row .rk{font-size:13px}
+  .row .nm{font-size:14px}
+  .row .meta{row-gap:3px}
+  .row .val b{font-size:15px}
+  .tier{padding:6px 12px}
+}
+.qfmt .qhead{padding:11px 16px}
+@media (max-width:759px){.tscroll table:has(th:nth-child(5)),.tblwrap table:has(th:nth-child(5)){min-width:560px}.tscroll td:first-child,.tblwrap td:first-child{white-space:nowrap}}
 </style>
 
 <div id="root"></div>
@@ -1343,11 +1611,12 @@ function Row({r, top, onOpen, posView, mv, eg, star}){
   const mine = posView ? r.prank : r.rank, ex = posView ? r.ecrPos : r.ecrRank, d = ex ? ex - mine : null;
   const l = r.lines && r.lines[0], left = r.ovr ? ovrLeft(r.ovr, Date.now()) : 0;
   const d30 = r.d30!=null && Math.abs(r.d30)>=0.5 ? r.d30 : null;
-  return html`<button class=${'row'+(r.tier<=2 ? ' elite' : '')} onClick=${()=>onOpen(r)}>
+  const tagged = !!(r.inj || left || r.rep || r.moved || (r.out && r.out.f) || r.st.rookie || r.adj || (mv && r.d30!=null) || (eg && r.eGap!=null) || r.pubFlag);
+  return html`<button class=${'row'+(r.tier<=2 ? ' elite' : '')+(tagged ? '' : ' notags')} onClick=${()=>onOpen(r)}>
     <span class="rk">${r.rank}</span>
     <span style=${{minWidth:0}}>
-      <div class="nm">${star ? html`<span class="star" aria-label="In My players">★</span> ` : null}${r.n}${r.st && r.st.ecrB ? html` <${SigTag} s=${signalOf(r)}/>` : null}</div>
-      <div class="meta"><span class="mob"><${PosTag} p=${r.pos} n=${r.prank}/></span><${TeamTag} t=${r.team}/><span class="mob">${fmt(r.ageNow,1)}</span>${l ? html`<span class="mob">${fmt(l.ppg,1)} ppg</span>` : null}
+      <div class="nm">${star ? html`<span class="star" aria-label="In My players">★</span>` : null}<span class="nmt">${r.n}</span><span class="tmi"><${TeamTag} t=${r.team}/></span>${r.st && r.st.ecrB ? html`<${SigTag} s=${signalOf(r)}/>` : null}</div>
+      <div class="meta"><span class="mob"><${PosTag} p=${r.pos} n=${r.prank}/></span><span class="tmm"><${TeamTag} t=${r.team}/></span><span class="mob">${fmt(r.ageNow,1)}</span>${l ? html`<span class="mob">${fmt(l.ppg,1)} ppg</span>` : null}
         ${r.inj ? html`<span class="tag inj">${r.inj}</span>` : null}
         ${left ? html`<span class="tag inj" title=${r.ovr.note||''}>Out ~${left}g${r.ovr.auto?' · news':''}</span>` : null}
         ${!r.inj && r.rep && !left ? html`<span class=${'tag '+(r.rep.s==='Out'||r.rep.s==='Doubtful'?'inj':'adj')} title=${r.rep.what}>${r.rep.s==='DNP'?'Missed practice':r.rep.s}${r.rep.what?' · '+r.rep.what.toLowerCase():''}${r.rep.out>1?' · '+r.rep.out+' wks':''}</span>` : null}
@@ -1416,7 +1685,7 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
   if(sort!=='rank') groups.push({label: {above:'Worth more on your board than where the experts rank him', below:'Worth less on your board than where the experts rank him', up:`Risers since week ${M.w30}`, down:`Fallers since week ${M.w30}`}[sort], rows:shown});
   else if(colSorted) groups.push({label:`Sorted by ${ {age:'age', ppg:'points per game', d30:'30-day change', ecr:'expert rank', pos:'position'}[col.k] }`, rows:shown});
   else shown.forEach(r=>{ const t = tierOf(r), g = groups[groups.length-1]; if(!g || g.t!==t) groups.push({t, rows:[r]}); else g.rows.push(r); });
-  groups.forEach(g=>{ if(g.t==null) return; g.gold = g.t<=2; g.label = g.t===99 ? 'Depth' : html`<b>Tier ${g.t}</b> · ${fmt(g.rows[0].v)}–${fmt(g.rows[g.rows.length-1].v)}`; });
+  groups.forEach(g=>{ if(g.t==null) return; g.gold = g.t<=2; g.label = g.t===99 ? html`<span class="tn">Depth</span><span class="tc">${g.rows.length} players</span>` : html`<span class="tn">T${g.t}</span><span class="tr">Value ${fmt(g.rows[0].v)}–${fmt(g.rows[g.rows.length-1].v)}</span><span class="tc">${g.rows.length} player${g.rows.length>1?'s':''}</span>`; });
   const teams = [...new Set(M.rows.map(r=>r.team).filter(Boolean))].sort();
   const H = (k, label, cls) => html`<button class=${(col.k===k && sort==='rank' ? 'on ' : '')+(cls||'')} onClick=${()=>{ setSort('rank'); setCol(col.k===k ? {k, dir:-col.dir} : {k, dir: k==='d30'||k==='ppg' ? -1 : 1}); }}>${label}${col.k===k && sort==='rank' && k!=='rank' ? (col.dir>0?' ↑':' ↓') : ''}</button>`;
   const nF = (sort!=='rank') + (team!=='all') + (age!=='all') + (!!q) + ((cfg.mode||'neutral')!=='neutral');
@@ -1548,6 +1817,12 @@ function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
   return html`<div class="hero-strip"><div><div class="eyebrow">${fmtSummary(M.cfg)}</div><h1>${M.redraft ? 'Rest-of-season board' : 'Dynasty board'}</h1></div>
       <div class="controls"><span class="chip"><span class="dot"></span>Stats through week ${D.meta && D.meta.wk || '–'}${D.meta && D.meta.wkLive ? ` · week ${D.meta.wkLive.w}: ${D.meta.wkLive.done} of ${D.meta.wkLive.total} games in` : ''} · ${ago(D.meta && D.meta.at)}</span><button class="btn primary" onClick=${()=>go('board')}>Full rankings</button></div></div>
     <${QuickFormat} cfg=${cfg} setCfg=${setCfg} go=${go} hasFd=${!!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush))}/>
+    <div class="kpis">
+      <div class="kpi"><span class="eyebrow">Top asset</span><b>${R[0].n.split(' ').slice(-1)[0]}</b><em>${R[0].pos} · ${fmtV(R[0].v)} value</em></div>
+      <div class="kpi"><span class="eyebrow">Elite tiers</span><b>${R.filter(r=>r.tier<=2).length}</b><em>players in tiers 1–2</em></div>
+      <div class="kpi"><span class="eyebrow">Biggest riser</span><b>${ups[0] ? sign(ups[0].d30) : '–'}</b><em>${ups[0] ? ups[0].n : 'no 30-day data'}</em></div>
+      <div class="kpi"><span class="eyebrow">Injury watch</span><b>${R.filter(r=>r.rank<=150 && ((r.ovr && ovrLeft(r.ovr, now)) || r.inj)).length}</b><em>top-150 players hurt</em></div>
+    </div>
     <div class="tools">${[
       ['My League', 'Team report, road map and trade ideas', TABS[3][2], ()=>{ lsSet('dvb.tradeTab','report'); go('league'); }],
       ['Trade calculator', 'Weigh any deal in your format', ico(html`<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h1M14 11h1M9 15h1M14 15h1"/>`), ()=>{ lsSet('dvb.tradeTab','calc'); go('league'); }],
@@ -1556,12 +1831,6 @@ function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
       ['Buy / Sell', 'Players the board likes more or less than the market', TABS[6][2], ()=>go('players/market')],
       M.redraft ? ['Draft board', 'Best available for your draft', TABS[4][2], ()=>go('draft/board')] : ['Rookie rankings', 'Next class, blended with the experts', TABS[4][2], ()=>go('draft/rookies')]
     ].map(([t,d,ic,f])=>html`<button key=${t} class="tool" onClick=${f}><span class="ic">${ic}</span><b>${t}</b><span>${d}</span></button>`)}</div>
-    <div class="kpis">
-      <div class="kpi"><span class="eyebrow">Top asset</span><b>${R[0].n.split(' ').slice(-1)[0]}</b><em>${R[0].pos} · ${fmtV(R[0].v)} value</em></div>
-      <div class="kpi"><span class="eyebrow">Elite tiers</span><b>${R.filter(r=>r.tier<=2).length}</b><em>players in tiers 1–2</em></div>
-      <div class="kpi"><span class="eyebrow">Biggest riser</span><b>${ups[0] ? sign(ups[0].d30) : '–'}</b><em>${ups[0] ? ups[0].n : 'no 30-day data'}</em></div>
-      <div class="kpi"><span class="eyebrow">Injury watch</span><b>${R.filter(r=>r.rank<=150 && ((r.ovr && ovrLeft(r.ovr, now)) || r.inj)).length}</b><em>top-150 players hurt</em></div>
-    </div>
     <div class="dash">
       <div class="panel s7"><h2>Top 10</h2><p class="sub">Tap a player for the full profile.</p><${Mini} rows=${R.slice(0,10)} onOpen=${onOpen}/></div>
       <div class="panel s5"><h2>Top 100 by position</h2><p class="sub">Who holds the value at the top of the board.</p>
@@ -1743,7 +2012,7 @@ function PpgChart({r, M}){
     <svg viewBox=${`0 0 ${W} ${H+18}`} role="img" aria-label="Points per game by season">
       <line x1="0" x2=${W} y1=${H} y2=${H} stroke="var(--line2)"/>
       ${L.map((x,i)=>{ const v = x.l ? x.l.ppg : 0, h = (H-18)*v/mx, X = gap+i*(bw+gap); return html`<g key=${x.y}>
-        <rect x=${X} y=${H-h} width=${bw} height=${Math.max(h,1)} rx="4" fill=${i===2?'var(--accent)':'var(--line2)'}/>
+        <rect x=${X} y=${H-h} width=${bw} height=${Math.max(h,1)} rx="4" fill=${i===2?'var(--data)':'var(--line2)'}/>
         <text x=${X+bw/2} y=${H-h-5} text-anchor="middle" fill="var(--ink2)">${x.l ? fmt(v,1) : '–'}</text>
         <text x=${X+bw/2} y=${H+13} text-anchor="middle">${x.y}${x.l ? ' · '+x.l.gn+'g' : ''}</text></g>`; })}
     </svg></div>`;
@@ -1784,11 +2053,11 @@ function CompPath({r, c}){
       <line x1=${L} x2=${W-Rr} y1=${H} y2=${H} stroke="var(--line2)"/>
       ${c.ref.R ? html`<line x1=${L} x2=${W-Rr} y1=${sy(c.ref.R)} y2=${sy(c.ref.R)} stroke="var(--muted)" stroke-dasharray="3 3"/><text x=${L+2} y=${sy(c.ref.R)-3} class="axl">replacement</text>` : null}
       <line x1=${sx(S+0.5)} x2=${sx(S+0.5)} y1="6" y2=${H} stroke="var(--line2)" stroke-dasharray="2 3"/>
-      ${bandPath ? html`<path d=${bandPath} fill="var(--accent)" opacity=".16"/>` : null}
+      ${bandPath ? html`<path d=${bandPath} fill="var(--data)" opacity=".16"/>` : null}
       ${pp.length>=2 ? html`<path d=${path(pp)} fill="none" stroke="var(--ink)" stroke-width="2"/>` : null}
-      ${fLine.length>=2 ? html`<path d=${path(fLine)} fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 4"/>` : null}
+      ${fLine.length>=2 ? html`<path d=${path(fLine)} fill="none" stroke="var(--data)" stroke-width="2" stroke-dasharray="5 4"/>` : null}
       ${pp.map(p=>html`<circle key=${'p'+p.y} cx=${sx(p.y)} cy=${sy(p.v)} r="3.2" fill="var(--ink)"/>`)}
-      ${pts.filter(p=>p.y>S).map(p=>html`<circle key=${'f'+p.y} cx=${sx(p.y)} cy=${sy(p.v)} r="3.2" fill="var(--accent)"/>`)}
+      ${pts.filter(p=>p.y>S).map(p=>html`<circle key=${'f'+p.y} cx=${sx(p.y)} cy=${sy(p.v)} r="3.2" fill="var(--data)"/>`)}
       ${pts.map(p=>html`<text key=${'v'+p.y} x=${sx(p.y)} y=${sy(p.v)-7} text-anchor="middle" class="axl">${fmt(p.v,1)}</text>`)}
       ${ys.map(y=>html`<text key=${'y'+y} x=${sx(y)} y=${H+13} text-anchor="middle">${"'"+String(y).slice(2)}</text>`)}
       ${fut.map(f=> f ? html`<text key=${'s'+f.y} x=${sx(f.y)} y=${H+26} text-anchor="middle" class="axl">${fmt(100*f.share,0)}%</text>` : null)}
@@ -1802,11 +2071,11 @@ function CareerChart({r}){
   const line = ys.map((y,i)=>(i?'L':'M')+sx(i).toFixed(1)+' '+sy(y.yv).toFixed(1)).join(' ');
   return html`<div class="chart"><div class="eyebrow">Value by future season</div>
     <svg viewBox=${`0 0 ${W} ${H+18}`} role="img" aria-label="Value contributed by each future season">
-      <defs><linearGradient id="cg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".45"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+      <defs><linearGradient id="cg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--data)" stop-opacity=".45"/><stop offset="1" stop-color="var(--data)" stop-opacity="0"/></linearGradient></defs>
       <line x1="0" x2=${W} y1=${H} y2=${H} stroke="var(--line2)"/>
       <path d=${line+` L${sx(ys.length-1).toFixed(1)} ${H} L${sx(0).toFixed(1)} ${H} Z`} fill="url(#cg)"/>
-      <path d=${line} fill="none" stroke="var(--accent)" stroke-width="2"/>
-      <circle cx=${sx(0)} cy=${sy(ys[0].yv)} r="3.5" fill="var(--accent)"/>
+      <path d=${line} fill="none" stroke="var(--data)" stroke-width="2"/>
+      <circle cx=${sx(0)} cy=${sy(ys[0].yv)} r="3.5" fill="var(--data)"/>
       ${ys.map((y,i)=> i%2===0 || i===ys.length-1 ? html`<text key=${i} x=${sx(i)} y=${H+13} text-anchor="middle">${Math.floor(y.age)}</text>` : null)}
     </svg><p class="note" style=${{margin:'4px 0 0'}}>By age. Fades as the odds he's still a fantasy starter fall.</p></div>`;
 }
@@ -1872,12 +2141,12 @@ function ValueHistory({r, H, M, MK}){
     <svg viewBox=${`0 0 ${W} ${Hh+18}`} role="img" aria-label=${'Value history for '+r.n}>
       ${ticks.map(v=>html`<g key=${'t'+v}><line x1=${L} x2=${W-Rr} y1=${sy(v)} y2=${sy(v)} stroke="var(--line)" stroke-dasharray=${v?'2 3':''}/><text x=${L-4} y=${sy(v)+3} text-anchor="end">${v}</text></g>`)}
       ${sepI>0 ? html`<line x1=${(sx(sepI)+sx(sepI-1))/2} x2=${(sx(sepI)+sx(sepI-1))/2} y1="4" y2=${Hh} stroke="var(--line2)" stroke-dasharray="3 3"/>` : null}
-      <path d=${d} fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-opacity=".55" stroke-linejoin="round"/>
+      <path d=${d} fill="none" stroke="var(--data)" stroke-width="3.5" stroke-opacity=".55" stroke-linejoin="round"/>
       ${dE ? html`<path d=${dE} fill="none" stroke="var(--gold)" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round"/>` : null}
       ${dF ? html`<path d=${dF} fill="none" stroke="var(--good)" stroke-width="2.2" stroke-dasharray="1.5 4" stroke-linecap="round" stroke-linejoin="round"/>` : null}
       ${P.map((p,i)=> p.x ? html`<g key=${i} onClick=${()=>setSel(i)} style=${{cursor:'pointer'}}>
         <circle cx=${sx(i)} cy=${sy(p.x.v)} r="11" fill="transparent"/>
-        <circle cx=${sx(i)} cy=${sy(p.x.v)} r=${i===i0?4.5:2.5} fill=${i===i0?'var(--gold)':'var(--accent)'} stroke=${i===i0?'var(--bg)':'none'} stroke-width="1.5"/></g>` : null)}
+        <circle cx=${sx(i)} cy=${sy(p.x.v)} r=${i===i0?4.5:2.5} fill=${i===i0?'var(--gold)':'var(--data)'} stroke=${i===i0?'var(--bg)':'none'} stroke-width="1.5"/></g>` : null)}
       ${P.map((p,i)=> (p.lab.startsWith('End') || p.lab==='Now' || p.lab==='W1' || (n<=16 || (+p.lab.slice(1))%3===0)) ? html`<text key=${'l'+i} x=${sx(i)} y=${Hh+13} text-anchor="middle" fill=${i===i0?'var(--ink)':null}>${p.lab.replace('End ','')}</text>` : null)}
     </svg>
     <p class="note" style=${{margin:'4px 0 0'}}>Tap a point: the board rebuilt with the games played by then.${hasE || hasF ? ' Experts and market: their rank on that date, at what that rank was worth on the board.' : ''}${hasF ? ' Market data starts Nov 20, 2026.' : ''}</p></div>`;
@@ -3755,6 +4024,19 @@ function PlayerSearch({M, onOpen, autoFocus, onDone}){
       <span style=${{minWidth:0}}><div class="n">${r.n}</div><div class="m"><${PosTag} p=${r.pos}/><${TeamTag} t=${r.team}/>${r.ageNow ? html`<span>${fmt(r.ageNow,1)}</span>` : null}</div></span>
       <span class="mono" style=${{fontSize:'13px'}}>${r.pos}${r.prank} · ${fmtV(r.v)}</span></button>`)}</div>` : nq.length >= 2 ? html`<div class="res"><div class="note" style=${{padding:'10px 12px'}}>No player matches “${q}”.</div></div>` : null}</div>`;
 }
+// Ticker (Dec 13 2026 "Terminal" redesign): live status on the left, the board's biggest 30-day movers scrolling in the
+// middle (real values from the board; tap one to open him), last update on the right.
+function Ticker({M, D, cfg, onOpen}){
+  const meta = D.meta || {}, R = M ? M.rows : [];
+  const mv = R.filter(r=>r.d30!=null && r.rank<=200 && Math.abs(r.d30)>=1).sort((a,b)=>Math.abs(b.d30)-Math.abs(a.d30)).slice(0, 18);
+  const items = mv.length ? mv : R.slice(0, 18);
+  const it = (r, k) => html`<button key=${k} class="tk-i" onClick=${()=>onOpen(r)} tabIndex=${k>=items.length ? -1 : 0}><b>${(r.n||'').split(' ').slice(-1)[0].toUpperCase()}</b><span class="p">${r.pos}${r.prank}</span><span>${fmtV(r.v)}</span>${r.d30!=null && Math.abs(r.d30)>=1 ? html`<span class=${r.d30>0?'up':'dn'}>${r.d30>0?'▲':'▼'}${fmt(Math.abs(r.d30))}</span>` : null}</button>`;
+  return html`<div class="ticker" role="region" aria-label="Board status and biggest movers">
+    <div class="tk-l"><span class="live"><i></i>LIVE</span><span>WK ${meta.wk || '–'}</span><span class="fmt">${fmtSummary(cfg).toUpperCase()}</span></div>
+    <div class="tk-m">${items.length ? html`<div class="tk-run">${items.map((r,i)=>it(r,i))}${items.map((r,i)=>it(r,i+items.length))}</div>` : null}</div>
+    <div class="tk-r">${mv.length ? '30-DAY MOVERS · ' : ''}UPDATED ${ago(meta.at).toUpperCase()}</div>
+  </div>`;
+}
 function App(){
   const [D, setD] = useState({});
   // keeper leagues: the connected league's draft rounds (saved) and the preseason expert ranks feed the keeper board
@@ -3953,6 +4235,7 @@ function App(){
         <div class="ttl"><b>${S.l}</b><small>${fmtSummary(cfg)}${D.meta && D.meta.at ? ' · '+ago(D.meta.at) : ''}</small></div>
         <button class="hbtn" aria-label="Search players" onClick=${()=>setMsearch(true)}>${SEARCH_IC}</button>${gear}<${ThemeBtn}/></div></header>
       ${subs ? html`<div class="subnav"><div class="in" role="tablist" aria-label=${S.l+' views'}>${subBtns()}</div></div>` : null}
+      ${loaded ? html`<${Ticker} M=${M} D=${D} cfg=${cfg} onOpen=${oo}/>` : null}
       <main class="wrap">
         ${sec==='home' ? null : html`<div class="pagehead"><div><h1>${S.l}${cur && subs ? html`<span style=${{color:'var(--faint)',fontWeight:600}}> / ${(subs.find(x=>x[0]===cur)||[])[1]}</span>` : null}</h1><p>${S.d}</p></div>
           ${subs ? html`<div class="ptabs">${subBtns()}</div>` : null}</div>`}
