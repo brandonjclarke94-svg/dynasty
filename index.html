@@ -246,6 +246,11 @@ th:first-child,td:first-child{text-align:left}
 th{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
 td{font-family:var(--f-mono);font-variant-numeric:tabular-nums;color:var(--ink2)}
 .tscroll{overflow-x:auto}
+.kround{margin-top:8px;width:100%}
+.klist{display:grid;gap:8px;margin-top:10px}.kcard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.kcard.on{border-color:var(--accent)}.kh{display:flex;gap:10px;align-items:center;cursor:pointer}.kn{font-family:var(--f-mono);color:var(--muted);width:1.2em}
+.kv{text-align:right}.kv b{font-family:var(--f-mono);font-size:18px;display:block}.kv small{color:var(--muted);font-size:11px}
+.kd{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:12.5px;color:var(--muted)}
 .kbox td:first-child{font-family:var(--f-body);white-space:normal}.kbox td.num{white-space:nowrap;vertical-align:top}
 .yrs{display:flex;align-items:flex-end;gap:3px;height:76px;margin-top:8px}
 .yrs div{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%;justify-content:flex-end}
@@ -1132,7 +1137,7 @@ function applyMkt(out, C){ POS.forEach(q=>{ const T = C && C[q]; if(!T || T.leng
 const KEEP_DEF = {kN:2, kCost:'round', kYears:2, kRounds:16, kWaiver:null};   // kWaiver null: the last round
 // set by the app: the connected keeper league's draft rounds ({rounds:{sleeperId:{r, kept, w}}}) and the preseason expert
 // redraft ranks (ecr0.red: where players went in this season's drafts, used when no league is loaded)
-const KEEP_CTX = {keep:null, ecr0:null};
+const KEEP_CTX = {keep:null, ecr0:null, ov:{}};   // ov: rounds you set by hand, {sleeperId: round}, saved per league
 function keeperBoard(players, cfgIn, now, adj){
   const c = {...DEF, ...KEEP_DEF, ...cfgIn};
   const rd = rankAll(players, {...cfgIn, league:'redraft'}, now, adj), dy = rankAll(players, {...cfgIn, league:'dynasty'}, now, adj);
@@ -1155,11 +1160,11 @@ function keeperBoard(players, cfgIn, now, adj){
   const E0 = KEEP_CTX.ecr0 && +KEEP_CTX.ecr0.season===+dy.season ? KEEP_CTX.ecr0.red || null : null;
   const rdOrder = {}; if(E0) Object.entries(E0).forEach(([k,v])=>rdOrder[k] = v); else rd.rows.forEach((r,i)=>rdOrder[r.k] = i+1);
   const info = rows.map(r=>{
-    const m = KM && r.sl ? KM[r.sl] : null;
+    const o = r.sl && KEEP_CTX.ov ? KEEP_CTX.ov[r.sl] : null, m0 = KM && r.sl ? KM[r.sl] : null, m = o ? {...(m0||{}), r:o, set:1} : m0;
     const rnd = m ? m.r : KM ? WR_ : Math.min(WR_, Math.ceil((rdOrder[r.k]||9999)/T));
     const kept = m ? (m.kept||0) : 0, can = Math.max(0, Math.min(JM, YRS - kept));
     const sur = []; for(let j=1;j<=can;j++) sur.push(Math.max(0, ns(r,j) - costAt(j, rnd)));
-    return {r, rnd, kept, can, src: m ? (m.w ? 'waiver' : 'draft') : KM ? 'waiver' : E0 ? 'ecr' : 'rank', sur};
+    return {r, rnd, kept, can, src: m ? (m.set ? 'set' : m.w ? 'waiver' : 'draft') : KM ? 'waiver' : E0 ? 'ecr' : 'rank', sur};
   });
   const s1 = info.map(x=>x.sur[0]||0).sort((x,y)=>y-x), thr = s1[Math.min(s1.length-1, T*K-1)] || 0;
   const out = info.map(x=>{ const r = x.r, q0 = rdBy[r.k], now0 = (q0 ? (q0.base!=null ? q0.base : q0.v) : 0)*U;
@@ -1470,7 +1475,7 @@ function KeeperSettings({cfg, set}){
   </div>`;
 }
 function KeeperBox({r, M}){
-  const k = r.st.keep, c = {...KEEP_DEF, ...(M.cfg||{})}, src = {draft:'drafted in round '+k.rnd, waiver:'waiver pickup', ecr:'round '+k.rnd+' by pre-season expert rank; no keeper league loaded', rank:'round '+k.rnd+' by rank this season; no keeper league loaded'}[k.src];
+  const k = r.st.keep, c = {...KEEP_DEF, ...(M.cfg||{})}, src = {draft:'drafted in round '+k.rnd, set:'round set by you', waiver:'waiver pickup', ecr:'round '+k.rnd+' by pre-season expert rank; no keeper league loaded', rank:'round '+k.rnd+' by rank this season; no keeper league loaded'}[k.src];
   const ord = n => n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');
   return html`<div class="sec"><span class="eyebrow">Keeper value</span>
     <div class="tscroll"><table class="kbox"><tbody>
@@ -2180,7 +2185,7 @@ async function loadKeep(league){
     if(p.is_keeper && !kept) kept = 1;
     rounds[p.player_id] = {r:p.round, kept}; });
   const v = {lid:league.league_id, name:league.name, season:cur.season, rounds, at:Date.now()};
-  KEEP_CTX.keep = v; lsSet('dvb.keep', v); try{ window.dispatchEvent(new Event('dvb-keep')); }catch(e){}
+  KEEP_CTX.keep = v; KEEP_CTX.ov = lsGet('dvb.keepOv', {})[v.lid] || {}; lsSet('dvb.keep', v); try{ window.dispatchEvent(new Event('dvb-keep')); }catch(e){}
 }
 function useSleeper(){
   const [conn, setConn] = useState(()=>lsGet('dvb.sleeper', null));   // {u, uid, lid, rid}
@@ -3300,15 +3305,40 @@ function Trade({M, cfg, setCfg, players, slmap, fc, H, needH, hasFd, onOpen, onS
   const view = !connected && tab!=='calc' ? 'calc' : tab;
   const loadTrade = (give, get, ti) => { setSides([give, get]); setSideT([teams[me].rid, teams[ti].rid]); go('calc'); window.scrollTo(0,0); };
   return html`<${SleeperPanel} S=${S} M=${M} cfg=${cfg} setCfg=${setCfg} hasFd=${hasFd} teams=${teams} me=${me} setMe=${setMe}/>
-    ${connected ? html`<div class="subtabs"><${Seg} label="Trade tools" value=${view} onChange=${go} opts=${[['report','Report'],['find','Trades'],['fa','Waivers'],['calc','Calculator'],['mgr','Managers'],['league','League']]}/></div>` : null}
+    ${connected ? html`<div class="subtabs"><${Seg} label="Trade tools" value=${view} onChange=${go} opts=${[['report','Report'],...(M.keeper ? [['keep','Keepers']] : []),['find','Trades'],['fa','Waivers'],['calc','Calculator'],['mgr','Managers'],['league','League']]}/></div>` : null}
     ${view==='report' ? html`<${Report} prof=${prof} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} nowV=${nowV} lg=${lg} L=${S.L} onOpen=${onOpen} go=${go}/>`
       : view==='find' ? html`<${Finder} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} onLoad=${loadTrade} nowV=${nowV} lg=${lg} L=${S.L}/>`
       : view==='fa' ? html`<${Waivers} teams=${teams} me=${me} M=${M} cfg=${cfg} mv=${mv} onOpen=${onOpen}/>`
+      : view==='keep' && M.keeper ? html`<${Keepers} teams=${teams} me=${me} M=${M} onOpen=${onOpen}/>`
       : view==='mgr' ? html`<${Managers} teams=${teams} me=${me} prof=${prof} M=${M} onOpen=${onOpen}/>`
       : view==='league' ? html`<${LeagueView} teams=${teams} me=${me} M=${M} cfg=${cfg} mv=${mv} lg=${lg} mv0=${mv0} onOpen=${onOpen} onStar=${onStar}/>`
       : html`<${Calc} M=${M} sides=${sides} setSides=${setSides} sideT=${sideT} setSideT=${setSideT} teams=${teams} me=${me} mv=${mv} onOpen=${onOpen}/>`}`;
 }
 
+// Keeper picks (Dec 13 2026): your five best keepers, best first, by what keeping each one is worth over the seasons he can
+// still be kept (his worth each season minus the pick it costs), the same number as the keeper part of his value.
+function Keepers({teams, me, M, onOpen}){
+  const c = {...KEEP_DEF, ...(M.cfg||{})}, t = teams[me], ord = n => n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');
+  const rows = (t.rows||[]).filter(r=>r.st && r.st.keep).map(r=>({r, k:r.st.keep, sv:r.st.keep.sur.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.sv-a.sv || b.r.v-a.r.v).slice(0,5);
+  const cost = k => c.kCost==='none' ? 'Free' : ord(c.kCost==='round1' ? Math.max(1,k.rnd-1) : k.rnd)+' round';
+  const src = k => k.src==='draft' ? 'drafted' : k.src==='set' ? 'set by you' : k.src==='waiver' ? 'waiver pickup' : 'by expert rank';
+  const lid = KEEP_CTX.keep && KEEP_CTX.keep.lid;
+  const setRound = (sl, v) => { if(!lid || !sl) return; const all = lsGet('dvb.keepOv', {}), o = {...(all[lid]||{})}; if(v) o[sl] = +v; else delete o[sl];
+    all[lid] = o; lsSet('dvb.keepOv', all); KEEP_CTX.ov = o; try{ window.dispatchEvent(new Event('dvb-keep')); }catch(e){} };
+  return html`<div class="panel"><h2>Keepers to keep</h2>
+    <p class="sub">Your best ${Math.min(5, rows.length)} keepers, best first: what each is worth over the ${c.kYears>0 ? c.kYears : ''} season${c.kYears===1?'':'s'} he can still be kept, minus the pick it costs to keep him. You keep ${c.kN}; the top ${c.kN} are marked.</p>
+    ${!rows.length ? html`<div class="empty"><b>No keeper values yet</b></div>` : html`<div class="klist">
+      ${rows.map(({r,k,sv},i)=>html`<div key=${r.k} class=${'kcard'+(i<c.kN?' on':'')}>
+        <div class="kh" onClick=${()=>onOpen && onOpen(r)}><span class="kn">${i+1}</span><div style=${{minWidth:0,flex:1}}><b>${r.n}</b>${i<c.kN ? html` <span class="tag buy">Keep</span>` : null}<div class="muted">${r.pos}${r.prank} · ${r.team||'FA'}</div></div>
+          <div class="kv"><b>${fmt(sv,0)}</b><small>keep value</small></div></div>
+        <div class="kd"><span>Costs <b>${cost(k)}</b> · ${src(k)}</span><span>Next season ${fmt(k.next,0)} vs pick ${fmt(k.cost||0,0)}</span>
+          ${k.kept ? html`<span>Kept ${k.kept} season${k.kept>1?'s':''} already, ${k.can} left</span>` : k.can===0 ? html`<span>Can't be kept again</span>` : null}
+          ${sv<=0 ? html`<span>Not worth more than his pick</span>` : null}</div>
+        ${lid && r.sl ? html`<select class="kround" aria-label=${'Keeper round for '+r.n} value=${KEEP_CTX.ov[r.sl]||''} onChange=${e=>setRound(r.sl, e.target.value)}>
+          <option value="">${k.src==='set' ? 'Use Sleeper draft round' : 'Set his real round…'}</option>${Array.from({length:c.kRounds}, (_,i)=>html`<option key=${i} value=${i+1}>Round ${i+1}</option>`)}</select>` : null}
+      </div>`)}</div>`}
+    <p class="note">Wrong round? Players kept outside Sleeper's draft show up as waiver pickups: pick the round he really costs and every value updates. Next season: his expected worth vs what the pick he costs is usually worth. Keep value adds that gap for each season he can still be kept. Tap a player for the full breakdown.</p></div>`;
+}
 // ---- Your league's market: what your leaguemates actually pay. Each completed trade in the league (this season and last,
 // recent ones counting most: half-life 90 days) is assumed to have looked fair to both managers. Starting from the public
 // market (FantasyCalc), one price multiplier per kind of asset (QB, RB, WR, TE, draft picks) is fitted so those trades come
@@ -3728,7 +3758,7 @@ function PlayerSearch({M, onOpen, autoFocus, onDone}){
 function App(){
   const [D, setD] = useState({});
   // keeper leagues: the connected league's draft rounds (saved) and the preseason expert ranks feed the keeper board
-  const [kver, setKver] = useState(()=>{ KEEP_CTX.keep = lsGet('dvb.keep', null); return 0; });
+  const [kver, setKver] = useState(()=>{ KEEP_CTX.keep = lsGet('dvb.keep', null); KEEP_CTX.ov = (KEEP_CTX.keep && lsGet('dvb.keepOv', {})[KEEP_CTX.keep.lid]) || {}; return 0; });
   useEffect(()=>{ const f = ()=>setKver(v=>v+1); window.addEventListener('dvb-keep', f); return ()=>window.removeEventListener('dvb-keep', f); }, []);
   useEffect(()=>{ KEEP_CTX.ecr0 = D.ecr0 || null; if(D.ecr0) setKver(v=>v+1); }, [D.ecr0]);
   const [loaded, setLoaded] = useState(false);
