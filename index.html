@@ -918,6 +918,7 @@ button.row:hover .nm{color:var(--accent)}
 }
 .qfmt .qhead{padding:11px 16px}
 @media (max-width:759px){.tscroll table:has(th:nth-child(5)),.tblwrap table:has(th:nth-child(5)){min-width:560px}.tscroll td:first-child,.tblwrap td:first-child{white-space:nowrap}}
+td.nw{white-space:nowrap}
 </style>
 
 <div id="root"></div>
@@ -2234,6 +2235,15 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
     <p class="note">${fmtSummary(M.cfg)} · ${r.dp ? 'drafted pick '+r.dp : 'draft slot unknown'}${r.pubPos ? ` · FantasyCalc price ${fmtV(r.pubV)}` : ''}</p>
     ${r.pubFlag ? html`<p class=${'mktnote '+r.pubFlag}>The board and the public market disagree a lot here: board ${r.pos}${r.prank} (${fmtV(r.v)}), market ${r.pos}${r.pubPos} (${fmtV(r.pubV)}). ${r.pubFlag==='above' ? 'Either the market is missing something the stats show, or it knows something they don\'t (role, injury, age): worth a news check before you buy.' : 'The market likes him more than his production does: a sell candidate, unless there\'s news behind it.'}</p>` : null}
     <div class="sec"><span class="eyebrow">Profile</span><div class="charts"><${ValueHistory} r=${r} H=${H} M=${M} MK=${MK}/><${PpgChart} r=${r} M=${M}/><${CareerChart} r=${r}/></div></div>
+    ${st.comp && st.comp.near && st.comp.near.length ? html`<div class="sec"><span class="eyebrow">Comparable players</span>
+      <p class="sub">Lookalikes (past ${r.pos}s with his age, production and draft slot) rank him ${r.pos}${st.comp.cRank}; the formula says ${r.pos}${st.comp.vRank}. They count ${fmt(100*st.comp.w,0)}%${Math.abs(st.comp.before-st.comp.after) < 0.005*Math.max(1,st.comp.before) ? ': no change.' : `: value ${fmt(topF(st.comp.before)*(st.lvl||1),0)} → ${fmt(topF(st.comp.after)*(st.lvl||1),0)}.`}</p>
+      <div class="tscroll"><table><thead><tr><th>Player</th><th>Season · age</th><th>Next 3 yrs: ppg · g</th></tr></thead><tbody>
+      ${st.comp.near.slice(0,6).map((e,i)=>{ const f = e.fut.slice(0,3).filter(Boolean), g = f.reduce((a,x)=>a+x.g,0), p = g ? f.reduce((a,x)=>a+x.ppg*x.g,0)/g : 0;
+        return html`<tr key=${i}><td>${e.who}</td><td class="nw">${e.yr} · ${fmt(e.age,1)}</td><td class="nw">${g ? fmt(p,1)+' · '+g : 'out of league'}</td></tr>`; })}
+      </tbody></table></div>
+      <p class="note" style=${{marginTop:6}}>The six closest of his 25 lookalikes: full-PPR points per game and games played over their next three seasons.</p>
+      <${CompPath} r=${r} c=${st.comp}/>
+      </div>` : null}
     <div class="sec"><span class="eyebrow">Situation</span><${RoleVolume} r=${r} M=${M}/><${Situation} r=${r} M=${M} canEdit=${canEdit} onSave=${onOut}/>
     ${r.ath!=null && r.pos!=='WR' ? html`<p class="sub">Athleticism: ${r.ath>=0?'+':''}${fmt(r.ath,1)} SD vs ${r.pos}s at the combine.</p>` : null}
     ${r.dy && r.dy>=2017 ? html`<${CollegeProfile} C=${colp} n=${r.n} pos=${r.pos} ath=${r.ath}/>` : null}
@@ -2274,14 +2284,6 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
       ${r.modeF && Math.abs(r.modeF-1)>0.005 ? html`<p class="sub" style=${{marginTop:8}}>${MODES[M.cfg.mode].label}: his career timing moves him ×${fmt(r.modeF,2)} vs a typical ${r.pos}.</p>` : null}
       <div class="eq">value = ${fmt(st.value,1)}${r.modeF && Math.abs(r.modeF-1)>0.005 ? ' × '+fmt(r.modeF,2)+' = '+fmt(st.value*r.modeF,1) : ''}${r.adj ? ` → ${r.adj>0?'+':''}${r.adj}% owner adjustment → ${fmt(r.v,1)}` : ''}</div></div></div>
     </details>
-    ${st.comp && st.comp.near && st.comp.near.length ? html`<div class="sec"><span class="eyebrow">Similar past players</span>
-      <p class="sub">Lookalikes (past ${r.pos}s with his age, production and draft slot) rank him ${r.pos}${st.comp.cRank}; the formula says ${r.pos}${st.comp.vRank}. They count ${fmt(100*st.comp.w,0)}%${Math.abs(st.comp.before-st.comp.after) < 0.005*Math.max(1,st.comp.before) ? ': no change.' : `: value ${fmt(topF(st.comp.before)*(st.lvl||1),0)} → ${fmt(topF(st.comp.after)*(st.lvl||1),0)}.`}</p>
-      <${CompPath} r=${r} c=${st.comp}/>
-      <div class="tscroll"><table><thead><tr><th>Player</th><th>Then</th><th>Next 3 seasons</th></tr></thead><tbody>
-      ${st.comp.near.slice(0,6).map((e,i)=>{ const f = e.fut.slice(0,3).filter(Boolean), g = f.reduce((a,x)=>a+x.g,0), p = g ? f.reduce((a,x)=>a+x.ppg*x.g,0)/g : 0;
-        return html`<tr key=${i}><td>${e.who}</td><td>${e.yr}, age ${fmt(e.age,1)}</td><td>${g ? fmt(p,1)+' PPG, '+g+' games' : 'out of the league'}</td></tr>`; })}
-      </tbody></table></div>
-      <p class="note" style=${{marginTop:6}}>Full-PPR points per game. The six closest of his 25 lookalikes.</p></div>` : null}
     ${canEdit ? html`<div class="sec"><span class="eyebrow">Owner tools</span>
     <${InjOverride} r=${r} onSave=${onInj}/>
     <div class="step"><span class="n">✎</span><div><div class="t">Owner adjustment</div>
