@@ -1453,8 +1453,9 @@ function finishBoard(out, c, cfgIn, R, N, S, now, extra){
   const er = r => { const x = r.ecr && (r.ecr[0]||r.ecr[1]||r.ecr[2]); return x || 9999; };
   out.sort((a,b)=> (Math.round(b.v*10)-Math.round(a.v*10)) || (gapR(b)-gapR(a)) || (cur(b)-cur(a)) || (er(a)-er(b)) || String(a.n).localeCompare(String(b.n)));
   const pr = {}; out.forEach((r,i)=>{ r.rank=i+1; pr[r.pos]=(pr[r.pos]||0)+1; r.prank=pr[r.pos]; });
-  tierCut(out.map(r=>r.v), 240).forEach((t,i)=>out[i].tier=t);
-  POS.forEach(q=>{ const xs = out.filter(r=>r.pos===q); tierCut(xs.map(r=>r.v), 80).forEach((t,i)=>xs[i].ptier=t); });
+  const vTop = out.length ? out[0].v : 0;
+  tierCut(out.map(r=>r.v), 240, vTop).forEach((t,i)=>out[i].tier=t);
+  POS.forEach(q=>{ const xs = out.filter(r=>r.pos===q); tierCut(xs.map(r=>r.v), 80, vTop).forEach((t,i)=>xs[i].ptier=t); });
   // expert consensus (FantasyPros, for comparison only): dynasty superflex / dynasty 1QB / redraft (1QB only)
   const em = extra.redraft ? ((c.sf || c.qb>=2) ? -1 : 2) : ((c.sf || c.qb>=2) ? 0 : 1);
   out.forEach(r=>{ r.ecrRank = em>=0 && r.ecr && r.ecr[em] ? r.ecr[em] : null; r.ecrPos = null; });
@@ -1509,19 +1510,30 @@ function redraftAll(rows, c, S, gS, nowR){
   return {out, R, N, left};
 }
 
-// Tiers by natural breaks: split the top N values into K groups so players inside a tier are as close in value as possible
-// (least total squared distance from each tier's average, solved exactly). K grows with the square root of N; everyone below N is "depth".
-function tierCut(vals, N){
+// Tiers (Dec 14 2026): the fewest tiers such that, inside every tier, the best player is worth at most 20% more than the
+// last one (TIER_SPREAD). For a given number of tiers the cut points are the natural breaks: players inside a tier as close in
+// value as possible, measured in relative terms (log of value), solved exactly. A tier can hold a single player, so a clear #1
+// (Gibbs at 488 when the next back is 298) stands alone. Values are floored at 2% of the board's top value so the tiny values
+// deep at a position don't split into dozens of tiers. Everyone below the top N is "depth" (99).
+// Replaced: a fixed number of tiers (square root of N) with at least 2 players each, which bundled Gibbs with Bijan.
+const TIER_SPREAD = 1.2;
+function tierCut(vals, N, top){
   const n = Math.min(vals.length, N); if(!n) return [];
-  const K = Math.max(3, Math.min(16, Math.round(Math.sqrt(n)))), MIN = 2;
-  const p1=[0], p2=[0]; for(let i=0;i<n;i++){ p1.push(p1[i]+vals[i]); p2.push(p2[i]+vals[i]*vals[i]); }
+  const fl = Math.max(0.5, (top!=null ? top : vals[0]) / 50), x = vals.slice(0, n).map(v=>Math.log(Math.max(0, v) + fl));
+  const p1=[0], p2=[0]; for(let i=0;i<n;i++){ p1.push(p1[i]+x[i]); p2.push(p2[i]+x[i]*x[i]); }
   const sse = (i,j) => { const m=j-i, s=p1[j]-p1[i]; return (p2[j]-p2[i]) - s*s/m; };   // players i..j-1
-  const D = [Array(n+1).fill(Infinity)], B = [[]]; D[0][0] = 0;
-  for(let k=1;k<=K;k++){ D[k]=Array(n+1).fill(Infinity); B[k]=Array(n+1).fill(0);
-    for(let j=k*MIN;j<=n;j++) for(let i=(k-1)*MIN;i<=j-MIN;i++){ const v=D[k-1][i]+sse(i,j); if(v<D[k][j]){ D[k][j]=v; B[k][j]=i; } } }
-  const t = Array(vals.length).fill(99); let j=n;   // 99 = depth, below the tiered part of the board
-  for(let k=K;k>=1;k--){ const i=B[k][j]; for(let x=i;x<j;x++) t[x]=k; j=i; }
-  return t;
+  const lim = Math.log(TIER_SPREAD) + 1e-9;
+  let D = Array(n+1).fill(Infinity); D[0] = 0; const B = [];
+  for(let k=1;k<=n;k++){
+    const Dk = Array(n+1).fill(Infinity), Bk = Array(n+1).fill(0);
+    for(let j=k;j<=n;j++) for(let i=k-1;i<j;i++){ if(D[i]===Infinity) continue; const v = D[i]+sse(i,j); if(v<Dk[j]){ Dk[j]=v; Bk[j]=i; } }
+    B.push(Bk); D = Dk;
+    // read back the k-tier split; keep it once every tier fits inside the spread
+    const t = Array(vals.length).fill(99); let j=n, ok=true;
+    for(let kk=k;kk>=1;kk--){ const i=B[kk-1][j]; if(x[i]-x[j-1] > lim) ok=false; for(let y=i;y<j;y++) t[y]=kk; j=i; }
+    if(ok) return t;
+  }
+  return Array(vals.length).fill(99);
 }
 
 // Rookie draft picks, valued as the player they usually turn into on THIS board. The last two rookie classes are lined up
@@ -3894,7 +3906,7 @@ function Method({M, meta, players, cfg, D, onOpen}){
       <h3>Team direction</h3>
       <p class="sub">Win now favours this season; rebuild favours the years after.</p><details class="more"><summary>How it works</summary><p class="sub">Win now weights this season 1.6×, next season 1.2×, and later seasons less each year; rebuild weights this season 0.35×, next 0.9× and every season after 1.15×. A player moves up or down against the typical top-40 player at his position, so a 31-year-old RB climbs in win-now and slides in rebuild while positions stay comparable. Win now also trims what upside is worth and makes future picks feel further away; rebuild does the opposite.</p></details>
       <h3>Tiers</h3>
-      <p class="sub">Tiers split where values naturally clump.</p><details class="more"><summary>How it works</summary><p class="sub">Tiers are cut where values naturally clump. The top 240 players (top 80 at a position) are split so players inside a tier are as close in value as possible, with the number of tiers set by the size of the list. Elite tiers come out small because values are spread out at the top; lower tiers hold more players because values bunch together. Everyone below is listed as depth.</p></details>
+      <p class="sub">Players in a tier are within 20% of each other in value.</p><details class="more"><summary>How it works</summary><p class="sub">Inside every tier, the best player is worth at most 20% more than the last, using as few tiers as that allows, cut where values naturally clump. A player far ahead of everyone else gets a tier of his own. Tiers cover the top 240 players (top 80 at a position); everyone below is listed as depth.</p></details>
       <h3>Expert consensus</h3>
       <p class="sub">ECR = FantasyPros dynasty expert consensus, refreshed weekly. The board blends it in (50% by default; change it in Format).</p>
       <h3>How well does it predict?</h3>
