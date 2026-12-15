@@ -1332,9 +1332,16 @@ function rankAll(players, cfgIn, now, adj){
   // experts' cross-position order too scored a little higher, 0.66-0.68, but only in the one format it was built for).
   // Players experts don't rank keep their values.
   const ew = c.ecrw!=null ? +c.ecrw : 0.5, em = (c.sf || c.qb>=2) ? 0 : 1, ECR_SMOOTH = c.ecrSmooth!=null ? +c.ecrSmooth : 0.05;
-  if(ew>0) POS.forEach(q=>{ const P = out.filter(r=>r.pos===q && r.ecr && r.ecr[em] && r.v>0); if(P.length<12) return;
+  // Players the experts don't list at all (Dec 15 2026): they used to skip the blend and keep the board's own value, so a
+  // deep backup QB with no expert rank and no market price (DJ Uiagalelei, Jack Strand) could out-value a starting TE the
+  // experts do list. Now an unlisted player counts as ranked just below the last player the experts list at his position;
+  // that can only pull him down (if the board already has him lower, his own rank is used). ECR_UNR: 0 = off.
+  const ECR_UNR = c.ecrUnr!=null ? +c.ecrUnr : 1;
+  if(ew>0) POS.forEach(q=>{ const PR = out.filter(r=>r.pos===q && r.ecr && r.ecr[em] && r.v>0); if(PR.length<12) return;
+    const P = ECR_UNR ? out.filter(r=>r.pos===q && r.v>0 && (r.ecr && r.ecr[em] || !(r.p && r.p.pro))) : PR;
     const byV = [...P].sort((a,b)=>b.v-a.v), ladder = byV.map(r=>r.v), bR = new Map(byV.map((r,i)=>[r,i+1]));
-    const eR = new Map([...P].sort((a,b)=>a.ecr[em]-b.ecr[em]).map((r,i)=>[r,i+1]));
+    const eR = new Map([...PR].sort((a,b)=>a.ecr[em]-b.ecr[em]).map((r,i)=>[r,i+1]));
+    if(ECR_UNR) P.forEach(r=>{ if(!eR.has(r)) eR.set(r, Math.max(PR.length+1, bR.get(r))); });
     // Rookies who haven't played an NFL game lean 75/25 on the experts (Dec 7 2026): for each class 2021-26, late-August
     // rookie rankings judged on every season since, 75% beat 50% in 5 of 6 classes (superflex 0.539 vs 0.518 on average;
     // experts alone 0.540, the board's draft-slot view alone 0.456). Before the draft (prospects) 50/50 tested best.
@@ -1356,7 +1363,7 @@ function rankAll(players, cfgIn, now, adj){
     const sm = SO.map((r,i)=>{ let a=0, w=0; for(let j=0;j<SO.length;j++){ const d = SC[i]-SC[j]; if(d*d > 9*hh) continue; const k = Math.exp(-d*d/hh); a += k*ladder[j]; w += k; } return a/w; });
     for(let i=1;i<sm.length;i++) if(sm[i]>sm[i-1]) sm[i] = sm[i-1];
     SO.forEach((r,i)=>{ const nb = sm[i], f = r.v>0 ? nb/r.v : 1;
-      r.st = {...r.st, ecrB:{before:r.v, after:nb, bRank:bR.get(r), eRank:eR.get(r), w:wOf(r), dc:dcAdj(r) ? dcT(r) : null}, value:r.st.value*f, yrs:(r.st.yrs||[]).map(y=>({...y, yv:y.yv*f}))}; r.v = nb; r.base *= f; }); });
+      r.st = {...r.st, ecrB:{before:r.v, after:nb, bRank:bR.get(r), eRank:eR.get(r), unl:!(r.ecr && r.ecr[em]), w:wOf(r), dc:dcAdj(r) ? dcT(r) : null}, value:r.st.value*f, yrs:(r.st.yrs||[]).map(y=>({...y, yv:y.yv*f}))}; r.v = nb; r.base *= f; }); });
   // Market-shaped position ladders (share mktw): see MKT_BASE. The correction is worked out in the experts' own scoring and
   // carried over to yours as a factor per value, so TE premium, PPR and other scoring effects stay the board's.
   // The experts' and FantasyCalc's numbers are for standard scoring (no TE premium, 4-point passing TDs, no first downs).
@@ -2291,7 +2298,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
       ${st.una ? html`<p class="sub" style=${{marginTop:8}}>Not on an NFL roster: −${fmt(100*st.una,0)}%. He could still sign somewhere.</p>` : null}
       ${st.idle ? html`<p class="sub" style=${{marginTop:8}}>Healthy but no games this season: −${fmt(100*st.idle,0)}%.</p>` : null}
       ${st.inj ? html`<p class="sub" style=${{marginTop:8}}>Currently ${r.inj}: value marked down ${fmt(100*st.inj,0)}%.</p>` : null}
-      ${st.ecrB && Math.abs(st.ecrB.after-st.ecrB.before)>0.5 ? html`<p class="sub" style=${{marginTop:8}}>Expert blend (${fmt(100*st.ecrB.w,0)}%): board ${r.pos}${st.ecrB.bRank}, experts ${r.pos}${st.ecrB.eRank}${st.ecrB.dc ? `, ${st.ecrB.dc>=4 ? 'not on his team\'s depth chart' : (r.pos==='WR' ? ['','top-3','4th-6th','7th-9th'][st.ecrB.dc]+' receiver' : r.pos+st.ecrB.dc)+' on the depth chart'} (moves him down)` : ''} → value ${fmtV(st.ecrB.before)} to ${fmtV(st.ecrB.after)}.</p>` : null}
+      ${st.ecrB && Math.abs(st.ecrB.after-st.ecrB.before)>0.5 ? html`<p class="sub" style=${{marginTop:8}}>Expert blend (${fmt(100*st.ecrB.w,0)}%): board ${r.pos}${st.ecrB.bRank}, experts ${st.ecrB.unl ? 'don\u2019t list him (counted as '+r.pos+st.ecrB.eRank+', below everyone they rank)' : r.pos+st.ecrB.eRank}${st.ecrB.dc ? `, ${st.ecrB.dc>=4 ? 'not on his team\'s depth chart' : (r.pos==='WR' ? ['','top-3','4th-6th','7th-9th'][st.ecrB.dc]+' receiver' : r.pos+st.ecrB.dc)+' on the depth chart'} (moves him down)` : ''} → value ${fmtV(st.ecrB.before)} to ${fmtV(st.ecrB.after)}.</p>` : null}
       ${st.mkt && Math.abs(st.mkt-1)>0.05 ? html`<p class="sub" style=${{marginTop:8}}>Market shape: ${st.mkt>1 ? '+' : '−'}${fmt(Math.abs(100*(st.mkt-1)),0)}%: the market prices ${r.pos}s at his spot ${st.mkt>1 ? 'higher' : 'lower'} vs other positions than the board does.</p>` : null}
       ${st.cal && Math.abs(st.cal-1)>0.05 ? html`<p class="sub" style=${{marginTop:8}}>Position calibration: ×${fmt(st.cal,2)} (in 2012–21, ${r.pos}s valued like him ${st.cal>1?'produced more':'produced less'} than the raw number said).</p>` : null}
       ${st.lost ? html`<p class="sub" style=${{marginTop:8}}>Lost season: −${fmt(100*st.lost,0)}% (below-starter ${r.pos}s who miss a season often lose their job).</p>` : null}
@@ -2590,23 +2597,38 @@ function handcuffOf(r, myRows){ if(!r || r.pos!=='RB' || !r.team || r.team==='FA
   const pts = x => { const l = x.lines && x.lines[0]; return l ? (l.ppg||0)*(l.g||0) : 0; };
   const lead = myRows.filter(x=>x!==r && x.pos==='RB' && x.team===r.team && pts(x) > pts(r)).sort((a,b)=>pts(b)-pts(a))[0];
   return lead || null; }
+// Waivers by roster structure (Dec 15 2026). A bench player is only worth something to YOU if he can play for you or cover
+// for someone: your starters at a position plus one backup count in full, each player beyond that counts half as much as the
+// one before (a 4th QB in a 1-QB superflex league counts 25%, a 6th about 6%). Every suggested move has to raise that
+// depth-weighted roster total (or improve the starting lineup), so with five QBs a sixth one won't be suggested over a TE or
+// receiver you actually need. The drop is whoever costs the least depth-weighted value.
+function depthNeed(T, cfg, base){ const n = {QB:0,RB:0,WR:0,TE:0}; base.used.forEach(r=>{ if(n[r.pos]!=null) n[r.pos]++; });
+  POS.forEach(q=>n[q] += 1); return n; }
+function depthScore(rows, need){ const by = {QB:[],RB:[],WR:[],TE:[]}; rows.forEach(r=>{ if(by[r.pos]) by[r.pos].push(r.v||0); });
+  let s = 0, wt = {}; POS.forEach(q=>{ by[q].sort((a,b)=>b-a).forEach((v,k)=>{ s += v*(k < need[q] ? 1 : Math.pow(0.5, k-need[q]+1)); }); }); return s; }
+function depthW(rows, need, r){ const xs = rows.filter(x=>x.pos===r.pos).sort((a,b)=>b.v-a.v), k = xs.indexOf(r); return k<0 ? 1 : k < need[r.pos] ? 1 : Math.pow(0.5, k-need[r.pos]+1); }
 function waiverMoves(teams, me, M, cfg){
   const T = teams[me]; if(!T) return {moves:[], fa:[], open:0};
   const owned = new Set(teams.flatMap(t=>t.rows.map(r=>r.k))), V = r => r.v;
   const fa = M.rows.filter(r=>!owned.has(r.k) && r.v>0.5 && !r.fa).sort((a,b)=>b.v-a.v);
-  const base = lineup(T.rows, cfg, V), open = Math.max(0, T.size - T.occ);
-  const drops = T.rows.filter(r=>!base.used.has(r) && !T.taxi.has(r.k) && !T.ir.has(r.k) && !(handcuffOf(r, T.rows) && base.used.has(handcuffOf(r, T.rows)))).sort((a,b)=>a.v-b.v);   // never drop the handcuff to a starter you own
-  // keep a backup at every position (starting slots + 1; superflex counts as a QB slot) for byes and injuries
-  const need = {QB:cfg.qb+cfg.sf+1, RB:cfg.rb+1, WR:cfg.wr+1, TE:cfg.te+1}, cnt = {QB:0,RB:0,WR:0,TE:0};
-  T.rows.filter(r=>!T.taxi.has(r.k) && !T.ir.has(r.k)).forEach(r=>cnt[r.pos]++);
-  const moves = [], used = new Set(); let oi = open;
-  for(const r of fa.slice(0, 60)){ if(moves.length>=8) break;
-    const st = lineup([...T.rows, r], cfg, V), gain = st.tot - base.tot, starts = st.used.has(r);
-    if(oi>0){ if(starts || r.v>=3){ moves.push({add:r, drop:null, gain, starts}); oi--; cnt[r.pos]++; } continue; }
-    const d = drops.find(x=>!used.has(x) && (x.pos===r.pos || cnt[x.pos]-1 >= need[x.pos])); if(!d) continue;
-    const st2 = lineup([...T.rows.filter(x=>x!==d), r], cfg, V), g2 = st2.tot - base.tot;
-    if(st2.used.has(r) && g2 > 0.5 || r.v > d.v*1.25 + 2){ moves.push({add:r, drop:d, gain:g2, starts:st2.used.has(r)}); used.add(d); cnt[d.pos]--; cnt[r.pos]++; } }
-  return {moves, fa, open}; }
+  const base = lineup(T.rows, cfg, V), open = Math.max(0, T.size - T.occ), need = depthNeed(T, cfg, base);
+  const cnt = {QB:0,RB:0,WR:0,TE:0}; T.rows.forEach(r=>{ if(cnt[r.pos]!=null) cnt[r.pos]++; });
+  // never drop a starter, taxi or IR, the handcuff to a starter you own, or your last backup at a position
+  const droppable = rows => rows.filter(r=>!base.used.has(r) && !T.taxi.has(r.k) && !T.ir.has(r.k) && !(handcuffOf(r, T.rows) && base.used.has(handcuffOf(r, T.rows))));
+  const moves = []; let rows = [...T.rows], oi = open, cur = depthScore(rows, need), curL = base.tot;
+  for(const r of fa.slice(0, 80)){ if(moves.length>=8) break;
+    if(oi>0){ const nr = [...rows, r], g = depthScore(nr, need) - cur, st = lineup(nr, cfg, V), lg = st.tot - curL;
+      if(lg > 0.5 || g >= 3){ moves.push({add:r, drop:null, gain:lg, starts:st.used.has(r), dg:g, w:depthW(nr, need, r), have:cnt[r.pos]}); rows = nr; cur += g; curL = st.tot; oi--; cnt[r.pos]++; } continue; }
+    let best = null;
+    for(const d of droppable(rows)){ if(d.pos!==r.pos && cnt[d.pos]-1 < need[d.pos]) continue;
+      const nr = [...rows.filter(x=>x!==d), r], g = depthScore(nr, need) - cur;
+      if(!best || g > best.g) best = {d, g, nr}; }
+    if(!best) continue;
+    const st = lineup(best.nr, cfg, V), lg = st.tot - curL;
+    if((st.used.has(r) && lg > 0.5) || best.g >= Math.max(2, 0.1*r.v)){
+      moves.push({add:r, drop:best.d, gain:lg, starts:st.used.has(r), dg:best.g, w:depthW(best.nr, need, r), have:cnt[r.pos]});
+      rows = best.nr; cur += best.g; curL = st.tot; cnt[best.d.pos]--; cnt[r.pos]++; } }
+  return {moves, fa, open, need, cnt:Object.fromEntries(POS.map(q=>[q, T.rows.filter(x=>x.pos===q).length]))}; }
 function Waivers({teams, me, M, cfg, mv, onOpen}){
   const [pos, setPos] = useState('ALL');
   const T = teams[me], W = useMemo(()=>waiverMoves(teams, me, M, cfg), [teams, me, M, cfg]); if(!T) return null;
@@ -2614,12 +2636,12 @@ function Waivers({teams, me, M, cfg, mv, onOpen}){
   const line = r => { const l = r.lines && r.lines[0], pr = mv && mv.rank(r), hc = handcuffOf(r, T.rows);
     return [hc ? 'Handcuff to your '+hc.n : null, r.team||'FA', r.ageNow ? 'age '+fmt(r.ageNow,1) : null, l && l.g ? fmt(l.ppg,1)+' PPG' : 'no games yet', pr ? mv.label+' '+r.pos+pr : null, r.d30!=null && Math.abs(r.d30)>=1 ? (r.d30>0?'▲ ':'▼ ')+fmt(Math.abs(r.d30))+' in 30 days' : null, r.inj||null].filter(Boolean).join(' · '); };
   const list = fa.filter(r=>pos==='ALL' || r.pos===pos).slice(0, 25);
-  return html`<div class="panel"><h2>Waivers</h2><p class="sub">Free agents in ${T.name}'s league. ${open ? `${open} open roster spot${open>1?'s':''}.` : 'Roster full: each add drops your lowest-value bench player (never taxi, IR or your last backup at a spot).'}</p></div>
+  return html`<div class="panel"><h2>Waivers</h2><p class="sub">Free agents in ${T.name}'s league, judged by what they add to your roster: your starters plus one backup at each position count in full, extra depth counts less and less (half, then a quarter). ${open ? `${open} open roster spot${open>1?'s':''}.` : 'Roster full: each add drops the bench player your roster misses least (never taxi, IR or your last backup at a spot).'}</p></div>
     ${moves.length ? moves.map((x,i)=>html`<div class="panel tf" key=${i}>
         <div class="tfsides"><div><span class="lbl">Add</span><ul><li><button class="lnk nmb" onClick=${()=>onOpen(x.add)}><${PosTag} p=${x.add.pos}/> ${x.add.n}</button><span class="mono">${fmtV(x.add.v)}</span></li></ul></div>
           <div><span class="lbl">${x.drop ? 'Drop' : 'Open spot'}</span><ul>${x.drop ? html`<li><button class="lnk nmb" onClick=${()=>onOpen(x.drop)}><${PosTag} p=${x.drop.pos}/> ${x.drop.n}</button><span class="mono">${fmtV(x.drop.v)}</span></li>` : html`<li class="nil">Nobody</li>`}</ul></div></div>
         <ul class="why"><li>${x.add.n}: ${line(x.add)}.</li>
-          <li>${x.starts && x.gain>0.5 ? `He'd start for you: your lineup gets ${fmt(x.gain)} better.` : x.drop ? `A bench upgrade: worth ${fmt(x.add.v - x.drop.v)} more on the board than ${x.drop.n}.` : (M.redraft ? 'Depth for an open spot: bye weeks and injuries.' : 'A stash worth holding in an open spot.')}</li></ul></div>`)
+          <li>${x.starts && x.gain>0.5 ? `He'd start for you: your lineup gets ${fmt(x.gain)} better.` : x.drop ? `A bench upgrade for your roster: +${fmt(x.dg)} once depth is counted${x.w<1 ? ` (you'd have ${x.have+(x.drop.pos===x.add.pos?0:1)} ${x.add.pos}s, so he counts ${Math.round(x.w*100)}%)` : ''}. ${fmt(x.add.v)} vs ${fmt(x.drop.v)} for ${x.drop.n} on the board.` : (M.redraft ? 'Depth for an open spot: bye weeks and injuries.' : 'A stash worth holding in an open spot.')}</li></ul></div>`)
       : html`<div class="panel empty"><b>No clear pickups</b><span>Nobody available beats your weakest bench player by enough to be worth the move.</span></div>`}
     <div class="panel"><h2>Best available</h2>
       <div class="subtabs" style=${{justifyContent:'flex-start',margin:'8px 0'}}><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
@@ -3362,7 +3384,7 @@ function sigCall(pos, b, x, age){ if(!b || !x || !SIG_LIM[pos] || Math.min(b, x)
     return {kind:'sell', hit, n, weak: hit < .6}; }
   return {kind:'fair'}; }
 const ageBand = a => a==null ? 'players' : a < 23 ? 'players under 23' : a < 25.5 ? 'players 23–25' : a < 28 ? 'players 25–28' : 'players 28+';
-function signalOf(r){ const e = r && r.st && r.st.ecrB; if(!e || !e.bRank || !e.eRank || !SIG_LIM[r.pos]) return null;
+function signalOf(r){ const e = r && r.st && r.st.ecrB; if(!e || e.unl || !e.bRank || !e.eRank || !SIG_LIM[r.pos]) return null;
   const b = e.bRank, x = e.eRank, fc = r.pubPos || null, c = sigCall(r.pos, b, x, r.ageNow); if(!c) return null;
   const grp = r.pos==='TE' && c.kind==='sell' ? 'tight ends' : c.kind==='buy' ? 'veteran RBs and WRs' : ageBand(r.ageNow); let why;
   // The call compares the board's own numbers (before it blends in the experts) with the experts. The rank shown on the
