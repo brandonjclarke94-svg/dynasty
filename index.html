@@ -1323,7 +1323,7 @@ function rankAll(players, cfgIn, now, adj){
   // board's. Backtest (2020-24, next two seasons, all positions together): board 0.60, 50% 0.65, 75% 0.66 (blending the
   // experts' cross-position order too scored a little higher, 0.66-0.68, but only in the one format it was built for).
   // Players experts don't rank keep their values.
-  const ew = c.ecrw!=null ? +c.ecrw : 0.5, em = (c.sf || c.qb>=2) ? 0 : 1;
+  const ew = c.ecrw!=null ? +c.ecrw : 0.5, em = (c.sf || c.qb>=2) ? 0 : 1, ECR_SMOOTH = c.ecrSmooth!=null ? +c.ecrSmooth : 0.05;
   if(ew>0) POS.forEach(q=>{ const P = out.filter(r=>r.pos===q && r.ecr && r.ecr[em] && r.v>0); if(P.length<12) return;
     const byV = [...P].sort((a,b)=>b.v-a.v), ladder = byV.map(r=>r.v), bR = new Map(byV.map((r,i)=>[r,i+1]));
     const eR = new Map([...P].sort((a,b)=>a.ecr[em]-b.ecr[em]).map((r,i)=>[r,i+1]));
@@ -1339,7 +1339,15 @@ function rankAll(players, cfgIn, now, adj){
     const DCW = {WR:0.2, TE:0.1}, dcT = r => { const x = cfgIn.__dc && cfgIn.__dc[r.k]; return !cfgIn.__dc ? 1 : x && x[1]===r.pos ? Math.min(4, x[2]) : 4; };
     const dcAdj = r => rook(r) && DCW[r.pos] ? DCW[r.pos]*(dcT(r)-1) : 0;
     const sc = r => (1-wOf(r))*Math.log(bR.get(r)) + wOf(r)*Math.log(eR.get(r)) + dcAdj(r);
-    [...P].sort((a,b)=>sc(a)-sc(b)).forEach((r,i)=>{ const nb = ladder[i], f = r.v>0 ? nb/r.v : 1;
+    // Smoothed hand-out (Dec 15 2026). Handing out the ladder one slot at a time let a player swing on someone else's game:
+    // Justin Herbert (blended QB18.2) got slot 17 (147) one day and slot 18 (98) the next, only because Baker Mayfield's
+    // blended rank moved from 18.8 to 17.5. Now each player gets the ladder averaged over the players whose blended rank
+    // is close to his (Gaussian weights on log rank, ECR_SMOOTH = spread), so near-ties get near-equal values; order within
+    // the position is unchanged and kept non-increasing. At the top, ranks are far apart in log terms, so values barely move.
+    const SO = [...P].sort((a,b)=>sc(a)-sc(b)), SC = SO.map(sc), hh = 2*ECR_SMOOTH*ECR_SMOOTH;
+    const sm = SO.map((r,i)=>{ let a=0, w=0; for(let j=0;j<SO.length;j++){ const d = SC[i]-SC[j]; if(d*d > 9*hh) continue; const k = Math.exp(-d*d/hh); a += k*ladder[j]; w += k; } return a/w; });
+    for(let i=1;i<sm.length;i++) if(sm[i]>sm[i-1]) sm[i] = sm[i-1];
+    SO.forEach((r,i)=>{ const nb = sm[i], f = r.v>0 ? nb/r.v : 1;
       r.st = {...r.st, ecrB:{before:r.v, after:nb, bRank:bR.get(r), eRank:eR.get(r), w:wOf(r), dc:dcAdj(r) ? dcT(r) : null}, value:r.st.value*f, yrs:(r.st.yrs||[]).map(y=>({...y, yv:y.yv*f}))}; r.v = nb; r.base *= f; }); });
   // Market-shaped position ladders (share mktw): see MKT_BASE. The correction is worked out in the experts' own scoring and
   // carried over to yours as a factor per value, so TE premium, PPR and other scoring effects stay the board's.
