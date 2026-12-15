@@ -1227,6 +1227,22 @@ function rankAll(players, cfgIn, now, adj){
     // everyone who has played this season stays listed, even below replacement (a new starter with two games, e.g.)
     out = rd.out.filter(r=>r.v>0 || (r.lines[0] && r.lines[0].gn>=1) || (r.out && r.out.f>0));
     out.forEach(r=>r.adj = +adj[r.k]||0);
+    // Expert blend for redraft (Dec 15 2026). The redraft board used to be formula only. Backtested on FantasyPros' redraft
+    // rankings at late August and at week 8 of 2021-25, judged on points above replacement over the rest of that season:
+    // blending the experts' order within each position and handing out the board's own value ladder lifted the board from
+    // 0.579 to 0.611 preseason (1QB; superflex 0.581 -> 0.620) and 0.539 -> 0.564 at week 8 (superflex 0.551 -> 0.585).
+    // 85% experts: 100% tested within noise of it (0.614 / 0.621 / 0.566 / 0.586), so the board's own read still breaks
+    // near-ties. Within each position, so the 1QB list also works in superflex (where its QB order is unchanged).
+    // Players the experts don't list count as ranked below everyone they do (can only pull down).
+    { const ewR = c.ecrwRd!=null ? +c.ecrwRd : 0.85, hh = 2*0.05*0.05;
+      if(ewR>0) POS.forEach(q=>{ const PR = out.filter(r=>r.pos===q && r.v>0 && r.ecr && r.ecr[2]); if(PR.length<12) return;
+        const P = out.filter(r=>r.pos===q && r.v>0), byV = [...P].sort((a,b)=>b.v-a.v), ladder = byV.map(r=>r.v), bR = new Map(byV.map((r,i)=>[r,i+1]));
+        const eR = new Map([...PR].sort((a,b)=>a.ecr[2]-b.ecr[2]).map((r,i)=>[r,i+1])); P.forEach(r=>{ if(!eR.has(r)) eR.set(r, Math.max(PR.length+1, bR.get(r))); });
+        const sc = r => (1-ewR)*Math.log(bR.get(r)) + ewR*Math.log(eR.get(r));
+        const SO = [...P].sort((a,b)=>sc(a)-sc(b)), SC = SO.map(sc);
+        const sm = SO.map((r,i)=>{ let a=0, w=0; for(let j=0;j<SO.length;j++){ const d = SC[i]-SC[j]; if(d*d > 9*hh) continue; const k = Math.exp(-d*d/hh); a += k*ladder[j]; w += k; } return a/w; });
+        for(let i=1;i<sm.length;i++) if(sm[i]>sm[i-1]) sm[i] = sm[i-1];
+        SO.forEach((r,i)=>{ const nb = sm[i], f = r.v>0 ? nb/r.v : 1; r.st = {...r.st, ecrB:{before:r.v, after:nb, bRank:bR.get(r), eRank:eR.get(r), unl:!(r.ecr && r.ecr[2]), w:ewR}}; r.v = nb; if(r.base!=null) r.base *= f; }); }); }
     return finishBoard(out, c, cfgIn, rd.R, rd.N, S, now, {redraft:true, left:rd.left});
   }
   // how far into the latest season we are (most games anyone has played), for the no-snaps markdown
