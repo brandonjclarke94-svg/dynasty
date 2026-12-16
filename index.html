@@ -1516,6 +1516,25 @@ function finishBoard(out, c, cfgIn, R, N, S, now, extra){
 const VOLB = {QB:0, RB:0.4, WR:0.4, TE:0.5};
 function volK(rows, S){ const k = {}; POS.forEach(q=>{ let pts=0, n=0; rows.forEach(r=>{ if(r.pos!==q) return; const l=r.lines&&r.lines[0], a=r.p&&r.p.s&&r.p.s[S]; if(l && l.g>=3 && Array.isArray(a)){ pts+=l.pts; n+=a[5]+a[8]; } }); k[q] = n>0 ? pts/n : 0; }); return k; }
 function volOf(r, S, k){ const l=r.lines&&r.lines[0], a=r.p&&r.p.s&&r.p.s[S]; if(!l || !l.g || !Array.isArray(a) || !k[r.pos]) return null; const tpg=(a[5]+a[8])/l.g; return {tpg, car:a[5]/l.g, tg:a[8]/l.g, x:tpg*k[r.pos]}; }
+// Vacated work (Dec 16 2026, Bucky Irving): when a team's lead running back (45%+ of its RB carries + targets this season)
+// will miss games, the next backs up take over much of it. Measured on every such absence 2012-25 (312 cases): the top
+// available back's share rose by about half the missing back's share (more when he'd barely played: a backup under 10%
+// of the work averaged 13.9 touches and 9.3 PPR points a game), the next one's by a third (41% x 0.8, tuned on 2020-25
+// for no overall bias). Points per touch: his own, pulled 80 touches toward the position's. Tested on 2020-25 absences,
+// the top two backs' scoring while the starter sat was missed by 4.3 PPR points a game instead of 5.9 using their own
+// scoring. Receivers and tight ends gained too little to beat their own numbers (3.7-4.4 vs 4.0-4.5), so RBs only.
+const VAC_GAIN = [0.5, 0.33], VAC_LEAD = 0.45, VAC_K = 80;
+function rbVacancy(list, S, isOut){   // list: {k, n, pos, team, s:{season:[...]}, wk}; isOut(k) -> games he'll miss (0 = playing)
+  const byT = {}; list.forEach(r=>{ if(r.pos==='RB' && r.team && r.team!=='FA') (byT[r.team]=byT[r.team]||[]).push(r); });
+  const res = {};
+  Object.values(byT).forEach(rs=>{ const wks = new Set(); rs.forEach(r=>Object.keys(r.wk||{}).forEach(w=>wks.add(+w))); const G = wks.size; if(G<3) return;
+    const op = r => { const a = (r.s||{})[S]; return Array.isArray(a) ? (+a[5]||0)+(+a[8]||0) : 0; }, tot = rs.reduce((x,r)=>x+op(r),0); if(!tot) return;
+    const sh = r => op(r)/tot, leads = rs.filter(r=>sh(r)>=VAC_LEAD && isOut(r.k)>0); if(!leads.length) return;
+    const avail = rs.filter(r=>!isOut(r.k)).sort((a,b)=>op(b)-op(a));
+    leads.forEach(L=>{ const sL = sh(L), g = isOut(L.k);
+      avail.slice(0, VAC_GAIN.length).forEach((r,i)=>{ const s0 = sh(r), s1 = s0 + VAC_GAIN[i]*sL, prev = res[r.k];
+        res[r.k] = {lead:L.n, leadK:L.k, games:g, s0, s1: prev ? Math.min(0.9, prev.s1 + VAC_GAIN[i]*sL) : s1, tpg: tot/G}; }); }); });
+  return res; }
 function redraftAll(rows, c, S, gS, nowR){
   const cands = rows.filter(r=>r.lines[0] && r.lines[0].g>=3).map(r=>({pos:r.pos, ppg:r.lines[0].ppg}));
   const {R, N} = replacement(cands, c), kV = volK(rows, S);
@@ -1531,6 +1550,9 @@ function redraftAll(rows, c, S, gS, nowR){
       const tot = qs.reduce((a,r)=>a+att(r),0), seas = r => { const l = r.lines[0]; return l ? (+((r.p.s||{})[S]||[])[1]||0) : 0; };
       const avail = qs.filter(ok).sort((a,b)=>(att(b)-att(a)) || (seas(b)-seas(a)));
       avail.forEach((r,i)=>{ const sh = tot>0 ? att(r)/tot : 0; qbShare[r.k] = i===0 ? 1 : sh>=0.35 ? sh : 0.12; }); }); }
+  const vacOut = k => { const r = rowsK[k]; if(!r) return 0; const ov = ovrLeft(r.ovr, nowR); return r.inj==='IR' ? left : ov ? Math.min(left, ov) : (r.rep && r.rep.out>=2) ? 1 : 0; };
+  const rowsK = {}; rows.forEach(r=>rowsK[r.k]=r);
+  const VAC = rbVacancy(rows.map(r=>({k:r.k, n:r.n, pos:r.pos, team:r.team, s:(r.p&&r.p.s)||{}, wk:(r.p&&r.p.wk)||{}})), S, vacOut);
   rows.forEach(r=>{
     const l1 = r.lines[0], l2 = r.lines[1];
     if(!l1 && !(l2 && r.ageNow!=null)) return;
@@ -1544,13 +1566,17 @@ function redraftAll(rows, c, S, gS, nowR){
     // 4 games toward 0.9x. (Case Keenum's one start plus a relief appearance read as a QB12.)
     const qbB = r.pos==='QB' && qbShare[r.k]!=null && qbShare[r.k] < 0.35 && g1 < 4, qbS = r.pos==='QB' && !qbB && g1 < 4;
     const pw = qbB ? 12 : qbS ? 6 : 4, pt = qbB ? 0.75 : qbS ? 0.8 : 0.9;
-    const ppg0 = (tr*g1*p1 + tr*w2*(l2?l2.ppg:0) + pw*R[r.pos]*pt) / (tr*g1 + tr*w2 + pw), ef = envF(c, r.team, r.pos, true, r, nowR), om = outMult(r.out, true)*ef, ppg = ppg0*om;
+    const ppg0 = (tr*g1*p1 + tr*w2*(l2?l2.ppg:0) + pw*R[r.pos]*pt) / (tr*g1 + tr*w2 + pw), ef = envF(c, r.team, r.pos, true, r, nowR), om = outMult(r.out, true)*ef; let ppg = ppg0*om, vac = null;
+    // vacated work: while the lead back is out, this back's expected scoring = his new share of the team's RB touches x points per touch
+    if(VAC[r.k] && left>0 && kV.RB){ const v = VAC[r.k], a = (r.p&&r.p.s&&r.p.s[S])||[], op = (+a[5]||0)+(+a[8]||0), pts = l1 ? l1.pts : 0;
+      const ppt = (pts + VAC_K*kV.RB)/(op + VAC_K), pA = v.s1*v.tpg*ppt*ef, gA = Math.min(left, v.games);
+      if(pA > ppg){ const p2 = (ppg*(left-gA) + pA*gA)/left; vac = {...v, ppgA:pA, gA, before:ppg}; ppg = p2; } }
     const ov = ovrLeft(r.ovr, nowR), miss = Math.max(ov, r.inj ? 0 : expMiss(r.rep)), gl = r.fa && left<17 ? left*0.15 : ov ? Math.max(0, left - ov) : r.inj ? left*0.4 : Math.max(0, left - miss);   // unsigned mid-season: little chance he plays much
     // On a full-season scale: points above replacement per game x 17, times the share of the remaining games he's
     // expected to play. Values stay put from week to week; only injuries, form and role move them.
     const av = (left>0 ? gl/left : (r.inj ? 0.4 : 1)) * (r.pos==='QB' && qbShare[r.k]!=null ? qbShare[r.k] : 1);
     const base = Math.max(0, ppg - R[r.pos]) * 17 * av;
-    out.push({...r, st:{redraft:true, ppg, p1, vol:vo, preOut:ppg0, om, moved:r.moved, out:r.out, R:R[r.pos], gl, av, g1, w2, miss, ovr: ov ? r.ovr : null, raw: av>0 && !r.fa ? ppg*av - R[r.pos] : -1e6 + ppg, qbRole: r.pos==='QB' ? (qbShare[r.k]===1 ? 'starter' : qbShare[r.k]!=null ? 'backup' : null) : null}, base, v: base*(1+(+r.adj||0)/100)});
+    out.push({...r, st:{redraft:true, ppg, p1, vol:vo, vac, preOut:ppg0, om, moved:r.moved, out:r.out, R:R[r.pos], gl, av, g1, w2, miss, ovr: ov ? r.ovr : null, raw: av>0 && !r.fa ? ppg*av - R[r.pos] : -1e6 + ppg, qbRole: r.pos==='QB' ? (qbShare[r.k]===1 ? 'starter' : qbShare[r.k]!=null ? 'backup' : null) : null}, base, v: base*(1+(+r.adj||0)/100)});
   });
   return {out, R, N, left};
 }
@@ -2266,6 +2292,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
       <div class="eq">expected PPG = ${fmt(st.ppg,2)} · replacement ${r.pos} = ${fmt(st.R,2)}</div></div></div>
     <div class="step"><span class="n">3</span><div style=${{minWidth:0}}><div class="t">Availability</div>
       <p class="sub">${M.left} games left in the fantasy regular season${st.ovr ? `; injury news has him out about ${fmt(st.miss,0)} more${st.ovr.note?' ('+st.ovr.note+')':''}, so those come off` : r.inj ? `; he's ${r.inj}, so only 40% of them are counted` : st.miss ? `; injury report says ${r.rep.s==='DNP'?'missed practice':r.rep.s.toLowerCase()}${r.rep.what?' ('+r.rep.what.toLowerCase()+')':''}, so about ${fmt(st.miss,1)} of them come off` : ''}.</p>
+      ${st.vac ? html`<p class="sub">With ${st.vac.lead} out (${st.vac.gA>=M.left ? 'the rest of the season' : 'about '+fmt(st.vac.gA,0)+' more games'}), he's expected to get about ${fmt(100*st.vac.s1,0)}% of the team's running back carries and targets instead of ${fmt(100*st.vac.s0,0)}%: about ${fmt(st.vac.s1*st.vac.tpg,1)} a game, worth ${fmt(st.vac.ppgA,1)} points a game in your scoring (before: ${fmt(st.vac.before,1)}). From every lead-back absence 2012-25: the top backup took over about half the missing back's work.</p>` : null}
       <p class="sub">Full-season scale (×17), so values don't shrink each week; only games he'll miss come off.</p>
       <div class="eq">(${fmt(st.ppg,2)} − ${fmt(st.R,2)}) × 17 × ${fmt(100*st.av,0)}% = ${fmt(r.base,1)}${r.adj ? ` → ${r.adj>0?'+':''}${r.adj}% → ${fmt(r.v,1)}` : ''}</div></div></div></div>
     ${canEdit ? html`<div class="sec"><span class="eyebrow">Owner tools</span><${InjOverride} r=${r} onSave=${onInj}/></div>` : null}
@@ -3297,6 +3324,11 @@ function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
     // a backfield or receiver room can only share so much work: when the players expected to play add up to more carries
     // or targets than the team has been giving that group, scale them back (half-way, the strength that tested best on
     // 2026 weeks 4-13: it splits a returning starter and the player who filled in instead of giving both the full load)
+    // the lead back sitting this week: the next backs take over much of his work (rbVacancy, measured on 2012-25 absences)
+    { const byK = {}; raw.forEach(x=>byK[x.p.k]=x); const outW = k => { const x = byK[k]; return x && x.why && x.why!=='bye' && x.why!=='backup' && x.why!=='didn\'t play last game' ? 1 : 0; };
+      const VW = rbVacancy(raw.map(x=>({k:x.p.k, n:x.p.n, pos:x.p.pos, team:x.p.team, s:x.p.s||{}, wk:x.p.wk||{}})), season, outW);
+      Object.entries(VW).forEach(([k,v])=>{ const x = byK[k]; if(!x || x.why) return; const have = (x.L.car||0)+(x.L.tg||0), want = v.s1*v.tpg; if(!(want > have) || have<=0) return;
+        const m = want/have; ['car','ry','rtd','fdU','tg','rec','recy','rectd','fdR','fl'].forEach(f=>{ if(x.L[f]!=null) x.L[f] *= m; }); x.vac = {...v, m}; }); }
     const lastW = Math.max(0, ...Object.values(W.lastW)), tu = {};
     players.forEach(p=>Object.entries(p.wk||{}).forEach(([w, a])=>{ const l = unpack(a); if(!l || !l.g) return; const t = p.team==='LAR' ? 'LA' : p.team, wt = Math.pow(0.5, (lastW - +w)/4), x = tu[t] = tu[t] || {car:0, tg:0, ws:{}};
       if(p.pos==='RB') x.car += wt*l.car; if(p.pos!=='QB') x.tg += wt*l.tg; x.ws[w] = wt; }));
