@@ -3100,7 +3100,12 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   // without a draft in progress, your current roster is what you're building on (e.g. a startup mock in an existing league)
   const rosterRows = (()=>{ if(myRows.length || !S0.L || !S0.L.rosters || !uid) return myRows; const ro = S0.L.rosters.find(x=>x.owner_id===uid || (x.co_owners||[]).includes(uid)); return ro ? (ro.players||[]).map(id=>byK[idx[id]]).filter(Boolean) : []; })();
   const base0 = lineup(rosterRows, cfg, r=>r.v);
-  const fit = r => { if(r.pos==='PK' || !(r.v>0)) return 1; const gain = lineup([...rosterRows, r], cfg, x=>x.v).tot - base0.tot; return 0.55 + 0.45*Math.min(1, Math.max(0, gain)/r.v); };   // what he adds to your lineup, not just whether he'd start (a 3rd QB who'd bump a good one adds little)
+  // Bench floor by position (Dec 15 2026): simulated 12-team drafts for 2021-25 (rivals drafting off FantasyPros with a real
+  // league's spread; real weekly scores; any hole filled at waiver level). Versus one 55% floor for everyone, these floors
+  // added ~20 points a season and ~5% more top-3 finishes in both 1QB and superflex: a backup WR got used (byes, injuries,
+  // flex) far more than a backup QB or RB, which waivers replace about as well.
+  const BENCH = {QB:0.25, RB:0.25, WR:0.85, TE:0.55};
+  const fit = r => { if(r.pos==='PK' || !(r.v>0)) return 1; const gain = lineup([...rosterRows, r], cfg, x=>x.v).tot - base0.tot, b = BENCH[r.pos]!=null ? BENCH[r.pos] : 0.55; return b + (1-b)*Math.min(1, Math.max(0, gain)/r.v); };   // what he adds to your lineup, not just whether he'd start (a 3rd QB who'd bump a good one adds little)
   const slots = {QB:(cfg.qb||1), RB:cfg.rb||2, WR:cfg.wr||3, TE:cfg.te||1}, have = {QB:0,RB:0,WR:0,TE:0}; [...base0.used].forEach(r=>{ if(have[r.pos]!=null) have[r.pos]++; });
   const need = POS.filter(p=>have[p] < slots[p] + (p==='QB' && (cfg.sf||cfg.qb>=2) ? 1 : 0));
   const nq = normName(q), linked = !!(dr && !dr.none);
@@ -3131,10 +3136,10 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
     <div class="toolbar"><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
       <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
     ${when==='pre' && k==='redraft' ? html`<${PreReview} rows=${B.rows} players=${players} cfg=${cfg} season=${M.season} onOpen=${onOpen}/>` : null}
-    ${forYou ? html`<p class="note">Best for you: value × fit. Starters count in full; bench players as little as 55%.</p>` : null}
+    ${forYou ? html`<p class="note">Best for you: value × fit. Starters count in full. A bench player counts 85% at WR, 55% at TE and 25% at QB or RB: in simulated 2021-25 drafts, backup WRs got used far more, while waivers replace backup QBs and RBs about as well.</p>` : null}
     <div class="panel" style=${{padding:0}}>${rows.map((r,i)=>{ const tb = tiers && (i===0 || tiers[r.k]!==tiers[rows[i-1].k]) && tiers[r.k]<99; const l = r.lines && r.lines[0];
       return html`${tb ? html`<div key=${'t'+r.k} class="eyebrow" style=${{padding:'8px 14px'}}>Tier ${tiers[r.k]}</div>` : null}
-      <button key=${r.k} class="row" onClick=${()=>onOpen(r)}><span class="rk">${i+1}</span><span style=${{minWidth:0}}><div class="nm">${r.n}${taken.has(r.k) ? html` <span class="tag">drafted</span>` : null}${forYou && r._f<0.7 ? html` <span class="tag">bench for you</span>` : forYou && have[r.pos]===0 ? html` <span class="tag new">fills ${r.pos}</span>` : null}</div>
+      <button key=${r.k} class="row" onClick=${()=>onOpen(r)}><span class="rk">${i+1}</span><span style=${{minWidth:0}}><div class="nm">${r.n}${taken.has(r.k) ? html` <span class="tag">drafted</span>` : null}${forYou && r._f < (BENCH[r.pos]!=null ? BENCH[r.pos] + 0.3*(1-BENCH[r.pos]) : 0.7) ? html` <span class="tag">bench for you</span>` : forYou && have[r.pos]===0 ? html` <span class="tag new">fills ${r.pos}</span>` : null}</div>
         <div class="meta"><${PosTag} p=${r.pos} n=${r.prank}/><${TeamTag} t=${r.team}/><span>${fmt(r.ageNow,1)}</span>${l ? html`<span>${fmt(l.ppg,1)} ppg</span>` : null}${r.st && r.st.rookieEst ? html`<span>${fmt(r.st.ppg,1)} ppg est.</span><span class="tag rook">Rookie</span>` : null}${r.st && r.st.cons ? html`<span class="ecr" title="Expert consensus before week 1">ECR ${r.st.cons.rank}</span>` : null}${r.inj ? html`<span class="tag inj">${r.inj}</span>` : null}</div></span>
         <span class="mono" style=${{textAlign:'right'}}>${fmtV(r.v)}</span></button>`; })}</div>`;
 }
