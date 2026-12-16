@@ -1485,6 +1485,10 @@ function keeperBoard(players, cfgIn, now, adj){
   return {...fb, picks:[], keeper:true, left:rd.left};
 }
 function finishBoard(out, c, cfgIn, R, N, S, now, extra){
+  // Retirement news (Dec 16 2026, Bucky Irving): an injuries entry with "ret" = the chance he stays retired. His value keeps only the
+  // chance he comes back (1 = officially retired: nothing left). The entry's games (17) already takes him out of this season.
+  out.forEach(r=>{ const p = r.ovr && +r.ovr.ret; if(!(p>0)) return; const f = Math.max(0, 1 - Math.min(1, p));
+    r.v *= f; if(r.base!=null) r.base *= f; r.st = {...(r.st||{}), ret:p}; if(r.st.value!=null) r.st.value *= f; if(r.st.yrs) r.st.yrs = r.st.yrs.map(y=>({...y, yv:y.yv*f})); });
   if(c.bb) POS.forEach(q=>{ const n = Math.max(1, (N&&N[q]) || 1); out.filter(r=>r.pos===q).sort((a,b)=>b.v-a.v).forEach((r,i)=>{ const f = bbMult(q, (i+1)/n);
     r.bbF = f; r.v *= f; if(r.base!=null) r.base *= f; if(r.st){ r.st = {...r.st, bb:f}; if(r.st.value!=null) r.st.value *= f; if(r.st.yrs) r.st.yrs = r.st.yrs.map(y=>({...y, yv:y.yv*f})); } }); });
   // Value first. Players whose values round to the same number (most often the many 0s below replacement) are ordered by how close
@@ -1671,7 +1675,7 @@ function Row({r, top, onOpen, posView, mv, eg, star}){
       <div class="nm">${star ? html`<span class="star" aria-label="In My players">★</span>` : null}<span class="nmt">${r.n}</span><span class="tmi"><${TeamTag} t=${r.team}/></span>${r.st && r.st.ecrB ? html`<${SigTag} s=${signalOf(r)}/>` : null}</div>
       <div class="meta"><span class="mob"><${PosTag} p=${r.pos} n=${r.prank}/></span><span class="tmm"><${TeamTag} t=${r.team}/></span><span class="mob">${fmt(r.ageNow,1)}</span>${l ? html`<span class="mob">${fmt(l.ppg,1)} ppg</span>` : null}
         ${r.inj ? html`<span class="tag inj">${r.inj}</span>` : null}
-        ${left ? html`<span class="tag inj" title=${r.ovr.note||''}>Out ~${left}g${r.ovr.auto?' · news':''}</span>` : null}
+        ${r.ovr && r.ovr.ret ? html`<span class="tag inj" title=${r.ovr.note||''}>${r.ovr.ret>=1 ? 'Retired' : 'Retiring?'}</span>` : left ? html`<span class="tag inj" title=${r.ovr.note||''}>Out ~${left}g${r.ovr.auto?' · news':''}</span>` : null}
         ${!r.inj && r.rep && !left ? html`<span class=${'tag '+(r.rep.s==='Out'||r.rep.s==='Doubtful'?'inj':'adj')} title=${r.rep.what}>${r.rep.s==='DNP'?'Missed practice':r.rep.s}${r.rep.what?' · '+r.rep.what.toLowerCase():''}${r.rep.out>1?' · '+r.rep.out+' wks':''}</span>` : null}
         ${r.moved ? html`<span class="tag new" title=${'Changed teams: '+r.moved.from+' to '+r.moved.to}>New team</span>` : null}
         ${r.out && r.out.f ? html`<span class=${'tag '+(r.out.f>0?'up':'inj')} title=${r.out.note||''}>${r.out.f>0?'▲':'▼'} outlook</span>` : null}
@@ -2013,7 +2017,7 @@ function SheetHead({r, M, onClose, starred, onStar, sub, onCompare}){
   const l = r.lines && r.lines[0];
   return html`<div style=${{display:'flex',justifyContent:'space-between',gap:10,alignItems:'flex-start'}}>
       <div style=${{minWidth:0}}><h2>${r.n}</h2>
-        <div class="meta" style=${{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',color:'var(--muted)',fontSize:13,marginTop:6}}><${PosTag} p=${r.pos}/><${TeamTag} t=${r.team}/>${r.inj?html`<span class="tag inj">${r.inj}</span>`:null}${r.moved?html`<span class="tag new">New team</span>`:null}</div></div>
+        <div class="meta" style=${{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',color:'var(--muted)',fontSize:13,marginTop:6}}><${PosTag} p=${r.pos}/><${TeamTag} t=${r.team}/>${r.ovr && r.ovr.ret ? html`<span class="tag inj">${r.ovr.ret>=1 ? 'Retired' : 'Retiring?'}</span>` : null}${r.inj?html`<span class="tag inj">${r.inj}</span>`:null}${r.moved?html`<span class="tag new">New team</span>`:null}</div></div>
       <div style=${{display:'flex',gap:6,flexShrink:0}}><button class=${'btn iconbtn'+(starred?' on':'')} onClick=${()=>onStar(r.k)} aria-pressed=${String(!!starred)} title=${starred?"Remove from My players":"Add to My players"}>${starred?'★':'☆'}</button>
       ${onCompare ? html`<button class="btn" onClick=${()=>onCompare(r.k)}>Compare</button>` : null}<button class="btn" onClick=${onClose} aria-label="Close">Close</button></div></div>
     <div class="tiles sheettiles">
@@ -2273,7 +2277,8 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
     <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} onCompare=${onCompare} sub=${r.tier===99?'depth':'tier '+r.tier}/>
     <${Verdict} r=${r} M=${M}/>
     <p class="note">${fmtSummary(M.cfg)} · ${r.dp ? 'drafted pick '+r.dp : 'draft slot unknown'}${r.pubPos ? ` · FantasyCalc price ${fmtV(r.pubV)}` : ''}</p>
-    ${r.pubFlag ? html`<p class=${'mktnote '+r.pubFlag}>The board and the public market disagree a lot here: board ${r.pos}${r.prank} (${fmtV(r.v)}), market ${r.pos}${r.pubPos} (${fmtV(r.pubV)}). ${r.pubFlag==='above' ? 'Either the market is missing something the stats show, or it knows something they don\'t (role, injury, age): worth a news check before you buy.' : 'The market likes him more than his production does: a sell candidate, unless there\'s news behind it.'}</p>` : null}
+    ${st.ret ? html`<p class="mktnote below">${st.ret>=1 ? 'Retired' : 'Retirement news'}: ${r.ovr && r.ovr.note ? r.ovr.note : ''}. Out for the rest of this season; his value keeps only the ${fmt(100*(1-Math.min(1,st.ret)),0)}% chance he plays again${st.ret<1 ? ' (young players who walk away usually stay retired, but some come back)' : ''}.</p>` : null}
+    ${r.pubFlag && !st.ret ? html`<p class=${'mktnote '+r.pubFlag}>The board and the public market disagree a lot here: board ${r.pos}${r.prank} (${fmtV(r.v)}), market ${r.pos}${r.pubPos} (${fmtV(r.pubV)}). ${r.pubFlag==='above' ? 'Either the market is missing something the stats show, or it knows something they don\'t (role, injury, age): worth a news check before you buy.' : 'The market likes him more than his production does: a sell candidate, unless there\'s news behind it.'}</p>` : null}
     <div class="sec"><span class="eyebrow">Profile</span><div class="charts"><${ValueHistory} r=${r} H=${H} M=${M} MK=${MK}/><${PpgChart} r=${r} M=${M}/><${CareerChart} r=${r}/></div></div>
     ${st.comp && st.comp.near && st.comp.near.length ? html`<div class="sec"><span class="eyebrow">Comparable players</span>
       <p class="sub">Lookalikes (past ${r.pos}s with his age, production and draft slot) rank him ${r.pos}${st.comp.cRank}; the formula says ${r.pos}${st.comp.vRank}. They count ${fmt(100*st.comp.w,0)}%${Math.abs(st.comp.before-st.comp.after) < 0.005*Math.max(1,st.comp.before) ? ': no change.' : `: value ${fmt(topF(st.comp.before)*(st.lvl||1),0)} → ${fmt(topF(st.comp.after)*(st.lvl||1),0)}.`}</p>
@@ -2319,6 +2324,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
       ${st.mkt && Math.abs(st.mkt-1)>0.05 ? html`<p class="sub" style=${{marginTop:8}}>Market shape: ${st.mkt>1 ? '+' : '−'}${fmt(Math.abs(100*(st.mkt-1)),0)}%: the market prices ${r.pos}s at his spot ${st.mkt>1 ? 'higher' : 'lower'} vs other positions than the board does.</p>` : null}
       ${st.cal && Math.abs(st.cal-1)>0.05 ? html`<p class="sub" style=${{marginTop:8}}>Position calibration: ×${fmt(st.cal,2)} (in 2012–21, ${r.pos}s valued like him ${st.cal>1?'produced more':'produced less'} than the raw number said).</p>` : null}
       ${st.lost ? html`<p class="sub" style=${{marginTop:8}}>Lost season: −${fmt(100*st.lost,0)}% (below-starter ${r.pos}s who miss a season often lose their job).</p>` : null}
+      ${st.ret ? html`<p class="sub" style=${{marginTop:8}}>${st.ret>=1 ? 'Retired' : 'Retirement news'}${r.ovr && r.ovr.note ? ' ('+r.ovr.note+')' : ''}: value keeps only the ${fmt(100*(1-st.ret),0)}% chance he plays again${st.ret<1 ? '. Young players who walk away usually stay retired, but some come back (Gronkowski, Lynch, Ricky Williams)' : ''}.</p>` : null}
       ${st.miss && st.ovr ? html`<p class="sub" style=${{marginTop:8}}>Injury: out about ${fmt(st.miss,0)} more games${st.ovr.note?' ('+st.ovr.note+')':''}: −${fmt(100*(1-st.missF),1)}%.</p>` : null}
       ${st.miss && !st.ovr ? html`<p class="sub" style=${{marginTop:8}}>Injury report: ${r.rep.s==='DNP'?'missed practice':r.rep.s}${r.rep.what?' ('+r.rep.what.toLowerCase()+')':''}${r.rep.out>1?', out '+r.rep.out+' straight weeks':''}. About ${fmt(st.miss,1)} more games missed: −${fmt(100*(1-st.missF),1)}%.</p>` : null}
       ${r.modeF && Math.abs(r.modeF-1)>0.005 ? html`<p class="sub" style=${{marginTop:8}}>${MODES[M.cfg.mode].label}: his career timing moves him ×${fmt(r.modeF,2)} vs a typical ${r.pos}.</p>` : null}
@@ -3429,7 +3435,7 @@ function sigCall(pos, b, x, age){ if(!b || !x || !SIG_LIM[pos] || Math.min(b, x)
     return {kind:'sell', hit, n, weak: hit < .6}; }
   return {kind:'fair'}; }
 const ageBand = a => a==null ? 'players' : a < 23 ? 'players under 23' : a < 25.5 ? 'players 23–25' : a < 28 ? 'players 25–28' : 'players 28+';
-function signalOf(r){ const e = r && r.st && r.st.ecrB; if(!e || e.unl || !e.bRank || !e.eRank || !SIG_LIM[r.pos]) return null;
+function signalOf(r){ const e = r && r.st && r.st.ecrB; if(!e || e.unl || (r.st && r.st.ret) || !e.bRank || !e.eRank || !SIG_LIM[r.pos]) return null;
   const b = e.bRank, x = e.eRank, fc = r.pubPos || null, c = sigCall(r.pos, b, x, r.ageNow); if(!c) return null;
   const grp = r.pos==='TE' && c.kind==='sell' ? 'tight ends' : c.kind==='buy' ? 'veteran RBs and WRs' : ageBand(r.ageNow); let why;
   // The call compares the board's own numbers (before it blends in the experts) with the experts. The rank shown on the
@@ -3450,7 +3456,7 @@ function SigTag({s}){ if(!s || s.kind==='fair') return null; return html`<span c
 // one line at the top of the player card, plus the value chain at a glance
 function Verdict({r, M}){ const s = signalOf(r), st = r.st||{}, w = r.w||{};
   const ppg = [['His record', w.den ? w.ppg : null], ['Padded', st.rookie ? null : st.shrunk], [st.rookie ? 'Draft-slot guess' : '+ draft capital', st.prior!=null && st.lam>0.005 ? st.pre : (st.rookie ? st.target : null)], ['Expected', st.ppg]].filter(x=>x[1]!=null && isFinite(x[1]));
-  const val = [['Formula', st.ecrB ? st.ecrB.before : null], ['+ experts', st.ecrB ? st.ecrB.after : null], ['Final', r.v]].filter(x=>x[1]!=null && isFinite(x[1]));
+  const val = [['Formula', st.ecrB ? st.ecrB.before : null], ['+ experts', st.ecrB ? st.ecrB.after : null], [st.ret ? 'After retirement news' : 'Final', r.v]].filter(x=>x[1]!=null && isFinite(x[1]));
   const chip = (l, v, f) => html`<span class="vchip"><span>${l}</span><b>${f(v)}</b></span>`;
   return html`<div class="sec verdict">
     ${s ? html`<div class=${'vline '+s.kind}><b>${s.kind==='buy' ? 'Buy' : s.kind==='sell' ? 'Sell' : 'Fair'}${s.weak ? ' (weak)' : ''}${s.hit ? ' · right '+Math.round(100*s.hit)+'%' : ''}</b><span>Board's own numbers ${r.pos}${s.b} · Shown ${r.pos}${r.prank} (blended) · Experts ${r.pos}${s.e}${s.fc ? ' · FantasyCalc '+r.pos+s.fc : ''}</span></div>
