@@ -2659,7 +2659,7 @@ function depthNeed(T, cfg, base){ const n = {QB:0,RB:0,WR:0,TE:0}; base.used.for
 function depthScore(rows, need){ const by = {QB:[],RB:[],WR:[],TE:[]}; rows.forEach(r=>{ if(by[r.pos]) by[r.pos].push(r.v||0); });
   let s = 0, wt = {}; POS.forEach(q=>{ by[q].sort((a,b)=>b-a).forEach((v,k)=>{ s += v*(k < need[q] ? 1 : Math.pow(0.5, k-need[q]+1)); }); }); return s; }
 function depthW(rows, need, r){ const xs = rows.filter(x=>x.pos===r.pos).sort((a,b)=>b.v-a.v), k = xs.indexOf(r); return k<0 ? 1 : k < need[r.pos] ? 1 : Math.pow(0.5, k-need[r.pos]+1); }
-function waiverMoves(teams, me, M, cfg){
+function waiverMoves(teams, me, M, cfg, nowV, dropCost){
   const T = teams[me]; if(!T) return {moves:[], fa:[], open:0};
   const owned = new Set(teams.flatMap(t=>t.rows.map(r=>r.k))), V = r => r.v;
   const fa = M.rows.filter(r=>!owned.has(r.k) && r.v>0.5 && !r.fa).sort((a,b)=>b.v-a.v);
@@ -2668,17 +2668,57 @@ function waiverMoves(teams, me, M, cfg){
   // never drop a starter, taxi or IR, the handcuff to a starter you own, or your last backup at a position
   const droppable = rows => rows.filter(r=>!base.used.has(r) && !T.taxi.has(r.k) && !T.ir.has(r.k) && !(handcuffOf(r, T.rows) && base.used.has(handcuffOf(r, T.rows))));
   const moves = []; let rows = [...T.rows], oi = open, cur = depthScore(rows, need), curL = base.tot;
-  for(const r of fa.slice(0, 80)){ if(moves.length>=8) break;
+  // This season (Dec 18 2026), checked first during the season. The depth pass below judges everything on dynasty value, so a free agent who'd start for you now but
+  // has little long-term value (a backup back promoted by an injury) could never beat a 4th QB who will never play for you.
+  // With the season on: a free agent who'd START in your lineup on this-season values is worth a bench spot held by someone
+  // who won't play for you this season (never a starter, taxi, IR, a starter's handcuff or your last backup at a spot).
+  // A dropped player is gone, a traded one isn't: so the drop is whoever loses you the least trade value (board value, plus
+  // what the cut costs in dead cap where there is a cap), and it goes through only when that loss is covered by what the
+  // free agent adds (his own value plus this season's lineup gain). Otherwise, if the player in the way is an extra at a spot
+  // you're deep at, the move says to trade him first, then add.
+  if(nowV){ const N = r => r.pos==='PK' ? 0 : Math.max(0, nowV[r.k]||0), added = new Set(moves.map(m=>m.add.k)), dc = d => dropCost ? dropCost(d) : 0;
+    let nowL = lineup(rows, cfg, N);
+    const faN = M.rows.filter(r=>!owned.has(r.k) && !added.has(r.k) && !r.fa && N(r) > 0.5).sort((a,b)=>N(b)-N(a)).slice(0, 60);
+    const used = new Set();
+    for(const r of faN){ if(moves.length>=6) break;
+      const st0 = lineup([...rows, r], cfg, N); if(!st0.used.has(r)) continue;
+      const minG = Math.max(1, 0.05*N(r));
+      if(oi>0){ const lg = st0.tot - nowL.tot; if(lg < minG) continue; const g = depthScore([...rows, r], need) - cur;
+        moves.push({add:r, drop:null, now:true, gainNow:lg, gain:0, starts:true, dg:g, w:depthW([...rows, r], need, r), have:cnt[r.pos]}); rows = [...rows, r]; cur += g; nowL = st0; oi--; cnt[r.pos]++; continue; }
+      let best = null;
+      for(const d of droppable(rows)){ if(nowL.used.has(d) || used.has(d.k) || added.has(d.k)) continue; if(d.pos!==r.pos && cnt[d.pos]-1 < need[d.pos]) continue;
+        const nr = [...rows.filter(x=>x!==d), r], st2 = lineup(nr, cfg, N), lg = st2.tot - nowL.tot; if(lg < minG) continue;
+        const loss = Math.max(0, d.v) + dc(d);
+        if(!best || loss < best.loss) best = {d, nr, lg, st2, loss}; }
+      if(!best) continue;
+      let ok = best.loss <= Math.max(0, r.v) + best.lg;
+      // not worth a straight drop: name the extra whose value is most wasted on your bench (an extra superflex QB usually)
+      // as the one to trade, so the spot opens without throwing value away
+      if(!ok){ const ex = droppable(rows).filter(d=>!nowL.used.has(d) && !used.has(d.k) && !added.has(d.k) && depthW(rows, need, d) < 1 && !(d.pos!==r.pos && cnt[d.pos]-1 < need[d.pos]))
+          .map(d=>({d, waste:Math.max(0, d.v)*(1 - depthW(rows, need, d))})).sort((a,b)=>b.waste-a.waste)[0];
+        if(!ex) continue; const nr = [...rows.filter(x=>x!==ex.d), r], st2 = lineup(nr, cfg, N); best = {d:ex.d, nr, lg:st2.tot - nowL.tot, st2, loss:Math.max(0, ex.d.v) + dc(ex.d)};
+        if(best.loss - (Math.max(0, r.v) + best.lg) < Math.max(10, 0.2*Math.max(0, r.v))) continue; }
+      const g = depthScore(best.nr, need) - cur;
+      moves.push({add:r, drop:best.d, now:true, gainNow:best.lg, gain:0, starts:true, dg:g, w:depthW(best.nr, need, r), have:cnt[r.pos], trade1st:!ok, dcost:dc(best.d)});
+      used.add(best.d.k);
+      if(ok){ rows = best.nr; cur += g; nowL = best.st2; cnt[best.d.pos]--; cnt[r.pos]++; } } }
+  curL = lineup(rows, cfg, V).tot; const namedT = new Set(moves.filter(m=>m.trade1st).map(m=>m.drop.k)), addedNow = new Set(moves.map(m=>m.add.k)), droppedNow = new Set(moves.filter(m=>m.drop && !m.trade1st).map(m=>m.drop.k));
+  for(const r of fa.slice(0, 80)){ if(moves.length>=8) break; if(addedNow.has(r.k)) continue;
     if(oi>0){ const nr = [...rows, r], g = depthScore(nr, need) - cur, st = lineup(nr, cfg, V), lg = st.tot - curL;
       if(lg > 0.5 || g >= 3){ moves.push({add:r, drop:null, gain:lg, starts:st.used.has(r), dg:g, w:depthW(nr, need, r), have:cnt[r.pos]}); rows = nr; cur += g; curL = st.tot; oi--; cnt[r.pos]++; } continue; }
     let best = null;
-    for(const d of droppable(rows)){ if(d.pos!==r.pos && cnt[d.pos]-1 < need[d.pos]) continue;
+    for(const d of droppable(rows)){ if(addedNow.has(d.k)) continue; if(d.pos!==r.pos && cnt[d.pos]-1 < need[d.pos]) continue;
       const nr = [...rows.filter(x=>x!==d), r], g = depthScore(nr, need) - cur;
       if(!best || g > best.g) best = {d, g, nr}; }
     if(!best) continue;
     const st = lineup(best.nr, cfg, V), lg = st.tot - curL;
     if((st.used.has(r) && lg > 0.5) || best.g >= Math.max(2, 0.1*r.v)){
-      moves.push({add:r, drop:best.d, gain:lg, starts:st.used.has(r), dg:best.g, w:depthW(best.nr, need, r), have:cnt[r.pos]});
+      // same rule as this season's pass: a drop is gone for nothing, so when he's worth more than the add brings, trade him first
+      const loss = Math.max(0, best.d.v) + (dropCost ? dropCost(best.d) : 0), cover = Math.max(0, r.v) + Math.max(0, lg), t1 = loss > cover;
+      if(t1 && (loss - cover < Math.max(10, 0.2*Math.max(0, r.v)) || namedT.has(best.d.k))) continue;
+      if(t1) namedT.add(best.d.k);
+      moves.push({add:r, drop:best.d, gain:lg, starts:st.used.has(r), dg:best.g, w:depthW(best.nr, need, r), have:cnt[r.pos], trade1st:t1, dcost:dropCost ? dropCost(best.d) : 0});
+      if(t1) continue;
       rows = best.nr; cur += best.g; curL = st.tot; cnt[best.d.pos]--; cnt[r.pos]++; } }
   return {moves, fa, open, need, cnt:Object.fromEntries(POS.map(q=>[q, T.rows.filter(x=>x.pos===q).length]))}; }
 // Suggested FAAB bid (Dec 15 2026), from your own league's winning bids (Sleeper keeps every one). For a free agent: the 15
@@ -2700,9 +2740,9 @@ function faabBid(ctx, r){ if(!ctx || ctx.pool.length<8 || !r) return null;
   const q = p => { const i = (near.length-1)*p, a = Math.floor(i), b = Math.ceil(i); return near[a] + (near[b]-near[a])*(i-a); };
   const B = ctx.budget, raw = Math.round(q(0.6)*B), cap = Math.min(ctx.others + 1, ctx.mine);
   return {bid:Math.max(0, Math.min(raw, cap)), pct:Math.min(raw, cap)/B, lo:Math.round(q(0.25)*B), hi:Math.round(q(0.75)*B), n:near.length, capped:raw>cap, budget:B}; }
-function Waivers({teams, me, M, cfg, mv, onOpen, L}){
+function Waivers({teams, me, M, cfg, mv, onOpen, L, nowV, dropCost, dropNote}){
   const [pos, setPos] = useState('ALL');
-  const T = teams[me], W = useMemo(()=>waiverMoves(teams, me, M, cfg), [teams, me, M, cfg]), fc = useMemo(()=>T ? faabCtx(L, M, T) : null, [L, M, T]); if(!T) return null;
+  const T = teams[me], W = useMemo(()=>waiverMoves(teams, me, M, cfg, nowV, dropCost), [teams, me, M, cfg, nowV, dropCost]), fc = useMemo(()=>T ? faabCtx(L, M, T) : null, [L, M, T]); if(!T) return null;
   const {moves, fa, open} = W;
   const bidTxt = r => { const b = faabBid(fc, r); return b ? `Bid $${b.bid} (${fmt(100*b.pct,1)}% of $${b.budget})${b.capped ? ', capped by budgets left' : ''}. Similar players in your league went for $${b.lo}–$${b.hi}.` : null; };
   const line = r => { const l = r.lines && r.lines[0], pr = mv && mv.rank(r), hc = handcuffOf(r, T.rows);
@@ -2711,9 +2751,13 @@ function Waivers({teams, me, M, cfg, mv, onOpen, L}){
   return html`<div class="panel"><h2>Waivers</h2><p class="sub">Free agents in ${T.name}'s league, judged by what they add to your roster: your starters plus one backup at each position count in full, extra depth counts less and less (half, then a quarter). ${open ? `${open} open roster spot${open>1?'s':''}.` : 'Roster full: each add drops the bench player your roster misses least (never taxi, IR or your last backup at a spot).'}</p></div>
     ${moves.length ? moves.map((x,i)=>html`<div class="panel tf" key=${i}>
         <div class="tfsides"><div><span class="lbl">Add</span><ul><li><button class="lnk nmb" onClick=${()=>onOpen(x.add)}><${PosTag} p=${x.add.pos}/> ${x.add.n}</button><span class="mono">${fmtV(x.add.v)}</span></li></ul></div>
-          <div><span class="lbl">${x.drop ? 'Drop' : 'Open spot'}</span><ul>${x.drop ? html`<li><button class="lnk nmb" onClick=${()=>onOpen(x.drop)}><${PosTag} p=${x.drop.pos}/> ${x.drop.n}</button><span class="mono">${fmtV(x.drop.v)}</span></li>` : html`<li class="nil">Nobody</li>`}</ul></div></div>
+          <div><span class="lbl">${x.trade1st ? 'Trade first' : x.drop ? 'Drop' : 'Open spot'}</span><ul>${x.drop ? html`<li><button class="lnk nmb" onClick=${()=>onOpen(x.drop)}><${PosTag} p=${x.drop.pos}/> ${x.drop.n}</button><span class="mono">${fmtV(x.drop.v)}</span></li>` : html`<li class="nil">Nobody</li>`}</ul></div></div>
         <ul class="why"><li>${x.add.n}: ${line(x.add)}.</li>${fc && bidTxt(x.add) ? html`<li class="faab">${bidTxt(x.add)}</li>` : null}
-          <li>${x.starts && x.gain>0.5 ? `He'd start for you: your lineup gets ${fmt(x.gain)} better.` : x.drop ? `A bench upgrade for your roster: +${fmt(x.dg)} once depth is counted${x.w<1 ? ` (you'd have ${x.have+(x.drop.pos===x.add.pos?0:1)} ${x.add.pos}s, so he counts ${Math.round(x.w*100)}%)` : ''}. ${fmt(x.add.v)} vs ${fmt(x.drop.v)} for ${x.drop.n} on the board.` : (M.redraft ? 'Depth for an open spot: bye weeks and injuries.' : 'A stash worth holding in an open spot.')}</li></ul></div>`)
+          ${x.now ? html`<li>He'd start for you this season: your lineup for the rest of the season gets ${fmt(x.gainNow)} better on this-season values${x.drop ? `, and ${x.drop.n} won't play for you this season (he's behind your starters at ${x.drop.pos})` : ''}.${x.drop ? ` Dynasty value: ${fmt(x.add.v)} for ${x.add.n}, ${fmt(x.drop.v)} for ${x.drop.n}.` : ''}</li>
+            ${x.trade1st ? html`<li class="faab">Trade ${x.drop.n} first: he's worth ${fmt(x.drop.v)} on the board${x.dcost ? ' once his cut cost is counted' : ''}, more than ${x.add.n} adds, so dropping him would throw that away. He's an extra ${x.drop.pos} who won't play for you: trade him (ideally for someone who starts), then use the open spot for ${x.add.n}.</li>` : null}
+            ${dropNote && x.drop ? dropNote(x.drop) : null}` : html`
+          ${x.trade1st ? html`<li class="faab">Trade ${x.drop.n} first: he's worth ${fmt(x.drop.v)} on the board${x.dcost ? ' once his cut cost is counted' : ''}, more than ${x.add.n} adds, so dropping him would throw that away. He's an extra ${x.drop.pos} for you: trade him (ideally for someone who starts), then use the open spot for ${x.add.n}.</li>` : null}
+          <li>${x.starts && x.gain>0.5 ? `He'd start for you: your lineup gets ${fmt(x.gain)} better.` : x.drop ? `A bench upgrade for your roster: +${fmt(x.dg)} once depth is counted${x.w<1 ? ` (you'd have ${x.have+(x.drop.pos===x.add.pos?0:1)} ${x.add.pos}s, so he counts ${Math.round(x.w*100)}%)` : ''}. ${fmt(x.add.v)} vs ${fmt(x.drop.v)} for ${x.drop.n} on the board.` : (M.redraft ? 'Depth for an open spot: bye weeks and injuries.' : 'A stash worth holding in an open spot.')}</li>${dropNote && x.drop ? dropNote(x.drop) : null}`}</ul></div>`)
       : html`<div class="panel empty"><b>No clear pickups</b><span>Nobody available beats your weakest bench player by enough to be worth the move.</span></div>`}
     ${fc ? html`<div class="panel"><h2>FAAB</h2><p class="sub">${fc.pool.length>=8 ? `You have $${fc.mine} of $${fc.budget} left; the most any other team has is $${fc.others}. Suggested bids come from ${fc.n} winning bids in your league (this season first): the price that won for the players now closest in value, a little above the typical bid so you win more often than not.` : `Not enough winning bids in your league's history yet to suggest amounts (${fc.n} so far, 8 needed). You have $${fc.mine} of $${fc.budget} left.`}</p></div>` : null}
     <div class="panel"><h2>Best available</h2>
@@ -3712,7 +3756,7 @@ function Trade({M, cfg, setCfg, players, slmap, fc, H, needH, hasFd, onOpen, onS
     ${connected ? html`<div class="subtabs"><${Seg} label="Trade tools" value=${view} onChange=${go} opts=${[['report','Report'],...(M.keeper ? [['keep','Keepers']] : []),['find','Trades'],['fa','Waivers'],['calc','Calculator'],['mgr','Managers'],['league','League']]}/></div>` : null}
     ${view==='report' ? html`<${Report} prof=${prof} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} nowV=${nowV} lg=${lg} L=${S.L} onOpen=${onOpen} go=${go}/>`
       : view==='find' ? html`<${Finder} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} onLoad=${loadTrade} nowV=${nowV} lg=${lg} L=${S.L}/>`
-      : view==='fa' ? html`<${Waivers} teams=${teams} me=${me} M=${M} cfg=${cfg} mv=${mv} onOpen=${onOpen} L=${S.L}/>`
+      : view==='fa' ? html`<${Waivers} teams=${teams} me=${me} M=${M} cfg=${cfg} mv=${mv} onOpen=${onOpen} L=${S.L} nowV=${S.L && S.L.league && S.L.league.status==='in_season' ? nowV : null} dropCost=${window.__UFFA && window.uffaDropCost ? window.uffaDropCost : null} dropNote=${window.__UFFA && window.uffaDropNote ? window.uffaDropNote : null}/>`
       : view==='keep' && M.keeper ? html`<${Keepers} teams=${teams} me=${me} M=${M} onOpen=${onOpen}/>`
       : view==='mgr' ? html`<${Managers} teams=${teams} me=${me} prof=${prof} M=${M} onOpen=${onOpen}/>`
       : view==='league' ? html`<${LeagueView} teams=${teams} me=${me} M=${M} cfg=${cfg} mv=${mv} lg=${lg} mv0=${mv0} onOpen=${onOpen} onStar=${onStar}/>`
