@@ -2706,18 +2706,24 @@ function waiverMoves(teams, me, M, cfg, nowV, dropCost){
   for(const r of fa.slice(0, 80)){ if(moves.length>=8) break; if(addedNow.has(r.k)) continue;
     if(oi>0){ const nr = [...rows, r], g = depthScore(nr, need) - cur, st = lineup(nr, cfg, V), lg = st.tot - curL;
       if(lg > 0.5 || g >= 3){ moves.push({add:r, drop:null, gain:lg, starts:st.used.has(r), dg:g, w:depthW(nr, need, r), have:cnt[r.pos]}); rows = nr; cur += g; curL = st.tot; oi--; cnt[r.pos]++; } continue; }
-    let best = null;
+    // Two ways a swap earns its spot (Dec 18 2026): it makes the roster better once depth is counted (above), or it's a straight
+    // upgrade in value between two players who'd both sit at the end of your bench: depth counts both near zero, but the better
+    // one is worth more in a trade later. The second needs a clear gap (at least 3, and half again the dropped player's value)
+    // and mustn't leave the roster worse built (depth not down by more than half a point).
+    let best = null, bestU = null;
     for(const d of droppable(rows)){ if(addedNow.has(d.k)) continue; if(d.pos!==r.pos && cnt[d.pos]-1 < need[d.pos]) continue;
-      const nr = [...rows.filter(x=>x!==d), r], g = depthScore(nr, need) - cur;
-      if(!best || g > best.g) best = {d, g, nr}; }
+      const nr = [...rows.filter(x=>x!==d), r], g = depthScore(nr, need) - cur, up = Math.max(0, r.v) - Math.max(0, d.v) - (dropCost ? dropCost(d) : 0);
+      if(!best || g > best.g) best = {d, g, nr, up};
+      if(g >= -0.5 && up >= Math.max(3, 0.5*Math.max(0, d.v)) && (!bestU || up > bestU.up)) bestU = {d, g, nr, up, upg:true}; }
     if(!best) continue;
+    if(!(best.g >= Math.max(2, 0.1*r.v)) && bestU) best = bestU;
     const st = lineup(best.nr, cfg, V), lg = st.tot - curL;
-    if((st.used.has(r) && lg > 0.5) || best.g >= Math.max(2, 0.1*r.v)){
+    if((st.used.has(r) && lg > 0.5) || best.g >= Math.max(2, 0.1*r.v) || best.upg){
       // same rule as this season's pass: a drop is gone for nothing, so when he's worth more than the add brings, trade him first
       const loss = Math.max(0, best.d.v) + (dropCost ? dropCost(best.d) : 0), cover = Math.max(0, r.v) + Math.max(0, lg), t1 = loss > cover;
       if(t1 && (loss - cover < Math.max(10, 0.2*Math.max(0, r.v)) || namedT.has(best.d.k))) continue;
       if(t1) namedT.add(best.d.k);
-      moves.push({add:r, drop:best.d, gain:lg, starts:st.used.has(r), dg:best.g, w:depthW(best.nr, need, r), have:cnt[r.pos], trade1st:t1, dcost:dropCost ? dropCost(best.d) : 0});
+      moves.push({add:r, drop:best.d, gain:lg, starts:st.used.has(r), dg:best.g, w:depthW(best.nr, need, r), have:cnt[r.pos], trade1st:t1, dcost:dropCost ? dropCost(best.d) : 0, upg:!!best.upg && !(best.g >= Math.max(2, 0.1*r.v)), up:best.up});
       if(t1) continue;
       rows = best.nr; cur += best.g; curL = st.tot; cnt[best.d.pos]--; cnt[r.pos]++; } }
   return {moves, fa, open, need, cnt:Object.fromEntries(POS.map(q=>[q, T.rows.filter(x=>x.pos===q).length]))}; }
@@ -2757,7 +2763,8 @@ function Waivers({teams, me, M, cfg, mv, onOpen, L, nowV, dropCost, dropNote}){
             ${x.trade1st ? html`<li class="faab">Trade ${x.drop.n} first: he's worth ${fmt(x.drop.v)} on the board${x.dcost ? ' once his cut cost is counted' : ''}, more than ${x.add.n} adds, so dropping him would throw that away. He's an extra ${x.drop.pos} who won't play for you: trade him (ideally for someone who starts), then use the open spot for ${x.add.n}.</li>` : null}
             ${dropNote && x.drop ? dropNote(x.drop) : null}` : html`
           ${x.trade1st ? html`<li class="faab">Trade ${x.drop.n} first: he's worth ${fmt(x.drop.v)} on the board${x.dcost ? ' once his cut cost is counted' : ''}, more than ${x.add.n} adds, so dropping him would throw that away. He's an extra ${x.drop.pos} for you: trade him (ideally for someone who starts), then use the open spot for ${x.add.n}.</li>` : null}
-          <li>${x.starts && x.gain>0.5 ? `He'd start for you: your lineup gets ${fmt(x.gain)} better.` : x.drop ? `A bench upgrade for your roster: +${fmt(x.dg)} once depth is counted${x.w<1 ? ` (you'd have ${x.have+(x.drop.pos===x.add.pos?0:1)} ${x.add.pos}s, so he counts ${Math.round(x.w*100)}%)` : ''}. ${fmt(x.add.v)} vs ${fmt(x.drop.v)} for ${x.drop.n} on the board.` : (M.redraft ? 'Depth for an open spot: bye weeks and injuries.' : 'A stash worth holding in an open spot.')}</li>${dropNote && x.drop ? dropNote(x.drop) : null}`}</ul></div>`)
+          ${x.upg && !(x.starts && x.gain>0.5) ? html`<li>A straight upgrade at the end of your bench: ${x.add.n} is worth ${fmt(x.add.v)} on the board, ${x.drop.n} ${fmt(x.drop.v)}. Neither would play for you, but the better one is worth more in a trade later (and is the one more likely to break out).</li>` : html`
+          <li>${x.starts && x.gain>0.5 ? `He'd start for you: your lineup gets ${fmt(x.gain)} better.` : x.drop ? `A bench upgrade for your roster: +${fmt(x.dg)} once depth is counted${x.w<1 ? ` (you'd have ${x.have+(x.drop.pos===x.add.pos?0:1)} ${x.add.pos}s, so he counts ${Math.round(x.w*100)}%)` : ''}. ${fmt(x.add.v)} vs ${fmt(x.drop.v)} for ${x.drop.n} on the board.` : (M.redraft ? 'Depth for an open spot: bye weeks and injuries.' : 'A stash worth holding in an open spot.')}</li>`}${dropNote && x.drop ? dropNote(x.drop) : null}`}</ul></div>`)
       : html`<div class="panel empty"><b>No clear pickups</b><span>Nobody available beats your weakest bench player by enough to be worth the move.</span></div>`}
     ${fc ? html`<div class="panel"><h2>FAAB</h2><p class="sub">${fc.pool.length>=8 ? `You have $${fc.mine} of $${fc.budget} left; the most any other team has is $${fc.others}. Suggested bids come from ${fc.n} winning bids in your league (this season first): the price that won for the players now closest in value, a little above the typical bid so you win more often than not.` : `Not enough winning bids in your league's history yet to suggest amounts (${fc.n} so far, 8 needed). You have $${fc.mine} of $${fc.budget} left.`}</p></div>` : null}
     <div class="panel"><h2>Best available</h2>
