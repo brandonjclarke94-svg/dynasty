@@ -1,4 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="description" content="Dynasty fantasy football rankings built from real game logs: values for any league format, picks, trade calculator."><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body><title>Dynasty Value Board</title>
+<meta name="claude:search" content="Dynasty fantasy football rankings and trade tool built from real NFL game logs, valued for any league format. Compare players, weigh trades, rank rookies and picks, and check weekly projections, starts and sits, pickups and streamers. Dense dark trading-terminal look with gold accents, also in light.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <script>try{var t=JSON.parse(localStorage.getItem("dvb.theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3357,9 +3358,34 @@ function PickHistory({H, sc, players, idx, cfg, season}){
     ${ws.slice(0,6).map(w=>html`<div key=${w} style=${{marginTop:8}}><b>Before week ${w}</b><ul class="why">${Object.entries(W[w]).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([s, c])=>{ const p = byK[byS[s]]; if(!p) return null; const r = since(p, w);
       return html`<li key=${s}><${PosTag} p=${p.pos}/> ${p.n} <span class="note">+${fmtAdds(c)} adds · ${r ? `${fmt(r[0],1)} a game since (${r[1]} g)` : 'no games yet'}</span></li>`; })}</ul></div>`)}
     <p class="note">The archive started Dec 9 2026 and grows each day.</p></div>`; }
+// ---------- Starts and sits (Dec 20 2026) ----------
+// Each player's rank at his position by this week's blended projection against his usual rank (points per game this season,
+// your scoring), both among players available this week. A start beats his usual rank by 3+ spots and 1.25x and is inside
+// the starter level for your lineup, leaving out players who usually rank in the top half of starters (nobody benches them); a
+// sit is a usual starter who falls by as much, out of the top half.
+function startSit(P, W, cfg, season){
+  const A = P.filter(x=>!x.why && x.o).map(x=>{ const l = seasonPts((x.p.s||{})[season], x.p.pos, cfg); return {...x, ppg:l ? l.ppg : null, gn:l ? l.gn : 0}; });
+  const N = replacement(A.map(x=>({pos:x.p.pos, ppg:x.proj})), {...DEF, ...cfg}).N, start = [], sit = [];
+  const done = t => W.lastW[t]===W.wk, ordN = n => n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');
+  const why = (x, up) => { const out = [], q = x.p.pos, nA = Object.keys(W.rankAl).filter(k=>k.endsWith(q) && k.length-q.length<=3).length || 32;
+    if(up && x.vac) out.push(`${x.vac.lead} is out, so he takes on more of the work.`);
+    if(x.dr && up && x.dr.rank<=8) out.push(`${x.o} allows the ${x.dr.rank===1 ? '' : ordN(x.dr.rank)+'-'}most points to ${q}s.`);
+    if(x.dr && !up && x.dr.rank>nA-8){ const k = nA-x.dr.rank+1; out.push(`${x.o} allows the ${k===1 ? '' : ordN(k)+'-'}fewest points to ${q}s.`); }
+    if(x.imp!=null && W.avg && (up ? x.imp >= W.avg+2 : x.imp <= W.avg-2)) out.push(`Vegas has ${x.t} scoring ${fmt(x.imp,1)} (average team: ${fmt(W.avg,1)}).`);
+    if(x.n && x.n.note) out.push(x.n.note+(/[.!?)]$/.test(x.n.note) ? '' : '.'));
+    if(!out.length) out.push(up ? 'No single driver: recent usage and the projections are above his season average.' : 'No single driver: recent usage and the projections are below his season average.');
+    return out.slice(0,3); };
+  POS.forEach(q=>{ const X = A.filter(x=>x.p.pos===q), n = N[q]||0; if(!n) return;
+    [...X].sort((a,b)=>b.proj-a.proj).forEach((x,i)=>x.pr = i+1);
+    const U = X.filter(x=>x.ppg!=null && x.gn>=3).sort((a,b)=>b.ppg-a.ppg); U.forEach((x,i)=>x.sr = i+1);
+    U.forEach(x=>{ if(done(x.t)) return; const hi = Math.max(x.sr, x.pr), lo = Math.min(x.sr, x.pr); if(hi-lo < 3 || hi/lo < 1.25) return; x.gap = Math.log(hi/lo);
+      if(x.pr < x.sr && x.pr <= n && x.sr > n/2) start.push({...x, reasons:why(x, true)});
+      else if(x.pr > x.sr && x.sr <= n && x.pr > n/2) sit.push({...x, reasons:why(x, false)}); }); });
+  start.sort((a,b)=>b.gap-a.gap); sit.sort((a,b)=>b.gap-a.gap);
+  return {start, sit, N}; }
 function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
   const [srt, setSrt] = useState('blend');
-  const S0 = useSleeper(), [sub0, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), sub = forceSub || sub0, [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState('');
+  const S0 = useSleeper(), [sub0, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), sub = forceSub || sub0, [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState(''), [ssPos, setSsPos] = useState('ALL'), [ssMine, setSsMine] = useState(false);
   const setS = v => { setSub(v); lsSet('dvb.weekSub', v); }, setP = v => { setPos(v); lsSet('dvb.strPos', v); };
   const sc = D.sched, season = sc && sc.season;
   useEffect(()=>{ slp('players/nfl/trending/add?lookback_hours=48&limit=200').then(a=>setTrend(Object.fromEntries((a||[]).map(x=>[x.player_id, x.count])))).catch(()=>setTrend(D.trend && D.trend.add ? Object.fromEntries(D.trend.add) : {})); }, [D.trend]);
@@ -3432,7 +3458,7 @@ function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
       <span style=${{minWidth:0}}><div class="nm">${x.p.n}${extra||null}${x.why ? html` <span class="tag inj">${x.why}</span>` : x.n && x.n.status==='questionable' ? html` <span class="tag inj">Q</span>` : null}</div>
         <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}${ownOf(x.p)!=null ? html`<span title="Share of ESPN leagues rostering him">${fmt(ownOf(x.p),0)}% rostered</span>` : null}</div>${!x.why && (x.sleeper!=null || x.espn!=null) ? html`<div class="meta" style=${{marginTop:2}}><span>Board ${fmt(x.own,1)}</span>${x.sleeper!=null ? html`<span>Sleeper ${fmt(x.sleeper,1)}</span>` : null}${x.espn!=null ? html`<span>ESPN ${fmt(x.espn,1)}</span>` : null}</div>` : null}${x.n && x.n.note ? html`<div class="note" style=${{marginTop:2}}>${x.n.note}</div>` : null}</span>
       <span class="mono" style=${{textAlign:'right'}}>${x.why ? '–' : fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`;
-  const head = forceSub ? null : html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]}/></div>`;
+  const head = forceSub ? null : html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['ss','Starts & sits'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]}/></div>`;
   const note = html`<p class="note" style=${{padding:'0 4px'}}>Board projection: recent usage × efficiency, scored your way, adjusted for the team's Vegas total. Teammates share the work, and daily news (out, back, role) is applied. One game is mostly luck: close calls are coin flips.</p>`;
   if(sub==='usage') return html`<${UsageView} players=${players} season=${season} cfg=${cfg} M=${M} onOpen=${onOpen} head=${head} mine=${mine} sched=${sc}/>`;
   if(sub==='lineup'){
@@ -3483,6 +3509,23 @@ function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
           ${c.r.length ? html`<ul class="why" style=${{margin:'0 14px 10px 44px'}}>${c.r.map(r=>html`<li key=${r.k}><b>${r.t}.</b> <span class="note">${r.h}</span></li>`)}</ul>` : html`<p class="note" style=${{margin:'0 14px 10px 44px'}}>Popular add with nothing in the stats yet: usually news (an injury ahead of him, a signing or a trade). Check the news before you spend on him.</p>`}</div>`; }) : html`<div class="empty" style=${{padding:16}}>No obvious pickups right now.</div>`}</div>
       <p class="note" style=${{padding:'0 4px'}}>Adds = Sleeper adds across all its leagues, last 2 days (from the daily snapshot where Sleeper can't be reached). The history lines are averages from 2015-25 weekly stats: most big games and usage jumps fade, while a lead back's absence reliably moves work to the next man up.</p>
       ${D.trendh && D.trendh.days ? html`<${PickHistory} H=${D.trendh} sc=${sc} players=${players} idx=${idx} cfg=${cfg} season=${season}/>` : null}${note}`; }
+  if(sub==='ss'){
+    const S2 = startSit(P, W, cfg, season), my = ssMine && mine, keep = x => (ssPos==='ALL' || x.p.pos===ssPos) && (!my || mine.has(x.p.k));
+    // up to this many a position, so one deep position can't fill the list
+    const cut = L => { if(my || ssPos!=='ALL') return L.filter(keep).slice(0, 15); const n = {}; return L.filter(x=>(n[x.p.pos] = (n[x.p.pos]||0)+1) <= (x.p.pos==='QB' || x.p.pos==='TE' ? 3 : 4)); };
+    const byPos = (a,b) => POS.indexOf(a.p.pos)-POS.indexOf(b.p.pos) || b.proj-a.proj, when = x => { const d = new Date(W.kick[x.t]+'T12:00:00'); return isNaN(d) ? '' : d.toLocaleDateString([], {weekday:'short'}); };
+    const line = (x, kind) => html`<div key=${x.p.k} class="pickrow"><button class="row" onClick=${()=>open(x)}><span class=${'rk '+(kind==='start'?'up':'dn')} style=${{color:kind==='start'?'var(--good)':'var(--bad)'}}>${kind==='start'?'▲':'▼'}</span>
+          <span style=${{minWidth:0}}><div class="nm"><span class="nmt">${x.p.n}</span>${mine && mine.has(x.p.k) ? html` <span class="tag">yours</span>` : null}${x.n && x.n.status==='questionable' ? html` <span class="tag inj">Q</span>` : null}</div>
+            <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/><span>${W.home[x.t] ? 'vs' : '@'} ${x.o} · ${when(x)}</span><span>usually ${x.p.pos}${x.sr} → <b>${x.p.pos}${x.pr}</b> this week</span></div></span>
+          <span class="mono" style=${{textAlign:'right'}}>${fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>avg ${fmt(x.ppg,1)}</div></span></button>
+        <ul class="why" style=${{margin:'0 14px 10px 44px'}}>${x.reasons.map(t=>html`<li key=${t}>${t}</li>`)}</ul></div>`;
+    const list = (L, kind, t, d) => { const xs = cut(L).sort(byPos); return html`<div class="panel s6" style=${{padding:0,alignSelf:'start'}}><div style=${{padding:'14px 14px 8px'}}><h2>${t}</h2><p class="sub">${d}</p></div>${xs.length ? xs.map(x=>line(x, kind)) : html`<div class="empty" style=${{padding:16}}>${my ? 'None of your players' : 'Nobody'} ${ssPos==='ALL' ? '' : 'at '+ssPos+' '}stands out here.</div>`}</div>`; };
+    return html`${head}<div class="panel"><h2>Starts & sits · week ${W.wk}</h2>
+        <p class="sub">Players projected well above or below where they usually rank, in your scoring. Players who are out or on a bye aren't listed; finished games drop off at the next daily refresh.</p>
+        <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Position" value=${ssPos} onChange=${setSsPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/>
+          ${mine ? html`<${Seg} label="Whose players" value=${ssMine?'mine':'all'} onChange=${v=>setSsMine(v==='mine')} opts=${[['all','Everyone'],['mine','My roster']]}/>` : null}</div></div>
+      <div class="dash">${list(S2.start, 'start', 'Start', 'Better than usual, and good enough to start this week.')}${list(S2.sit, 'sit', 'Sit', 'Usually a starter, but a worse week than his ranking suggests.')}</div>
+      <p class="note" style=${{padding:'0 4px'}}>Usual rank = points per game this season among players available this week (3+ games). Starter level for week ${W.wk} in your lineup: ${POS.filter(q2=>S2.N[q2]).map(q2=>q2+S2.N[q2]).join(', ')}. "Sit" means look for a better option, not bench at all costs. These calls come straight from the blended projections and haven't been tested on their own.</p>${note}`; }
   const nq = normName(q);
   if(sub==='stream'){
     const rows = P.filter(x=>x.p.pos===pos && !x.why && (!onlyFree || isFree(x))).sort((a,b)=>b.proj-a.proj).slice(0, 30);
@@ -4200,7 +4243,7 @@ const SECS = [
   {id:'home', l:'Home', d:'Your board at a glance', ic:TABS[0][2]},
   {id:'players', l:'Players', d:'Every player valued in your format', ic:TABS[1][2], subs:[['rank','Rankings'],['market','Buy / Sell'],['chart','Value chart'],['compare','Compare'],['short','Shortlist']]},
   {id:'league', l:'My League', d:'Team report, road map, trades, waivers and the calculator', ic:TABS[3][2]},
-  {id:'week', l:'This Week', d:'Projections, pickups, streamers, usage and your lineup', ic:TABS[5][2], subs:[['proj','Projections'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]},
+  {id:'week', l:'This Week', d:'Projections, starts and sits, pickups, streamers, usage and your lineup', ic:TABS[5][2], subs:[['proj','Projections'],['ss','Starts & sits'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]},
   {id:'draft', l:'Draft', d:'Rookies, picks and draft boards', ic:TABS[4][2], subs:[['rookies','Rookie rankings'],['board','Draft board'],['picks','Pick values'],['past','Past classes']]},
   {id:'settings', l:'Settings', d:'Your league format and how the board works', ic:null, subs:[['format','Format'],['method','Method']]} ];
 const OLDV = {home:['home'], board:['players','rank'], market:['players','market'], chart:['players','chart'], compare:['players','compare'], short:['players','short'],
