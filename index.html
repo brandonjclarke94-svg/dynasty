@@ -1,5 +1,4 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="description" content="Dynasty fantasy football rankings built from real game logs: values for any league format, picks, trade calculator."><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body><title>Dynasty Value Board</title>
-<meta name="claude:search" content="Dynasty fantasy football rankings and trade tool built from real NFL game logs, valued for any league format. Compare players, weigh trades, rank rookies and picks, and check weekly projections, starts and sits, pickups and streamers. Dense dark trading-terminal look with gold accents, also in light.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <script>try{var t=JSON.parse(localStorage.getItem("dvb.theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3131,6 +3130,47 @@ function PastDrafts({M, players, cfg, idx, lid, onOpen}){
         <span class=${'mono '+(r.d>0?'up':r.d<0?'dn':'')} style=${{textAlign:'right'}}>${r.d!=null ? sgn(r.d) : '–'}</span></button>`)}</div>`}`;
 }
 
+// ---------- On the clock (Dec 21 2026) ----------
+// When your pick is coming up in a live Sleeper draft: the picks between now and your next turn are simulated 400 times. Each
+// other team takes the best player left by a noisy expert rank: rank x e^(m + sd*z), with the spread measured on a real
+// 12-team draft (NarFFL Farm 2026: where 192 picks landed against FantasyPros' rank; sd 0.53 for ranks 1-24, 0.31 for 25-60,
+// 0.21 for 61-120, 0.13 after). For each of your top options that gives: the chance he's there at your pick, the chance he
+// lasts to your following pick if you pass, and what taking him now is worth across both picks (his value + the best player
+// still there at your following pick, averaged over the 400 drafts). The pick is the one worth most across both turns.
+// Values are the board's (or "best for you" with the bench weights when that order is on).
+const CLOCK_SD = e => e<=24 ? [0.08,0.53] : e<=60 ? [-0.02,0.31] : e<=120 ? [0.02,0.21] : [-0.07,0.13];
+function clockSim(pool, score, eOf, g1, g2, nSim){
+  const P = pool.slice(0, 260), n = P.length, E = P.map(eOf), S = P.map(score);
+  const top = P.map((_,i)=>i).sort((a,b)=>S[b]-S[a]).slice(0, 10);
+  const res = top.map(i=>({i, at:0, last:0, sumNext:0, nIn:0}));
+  let seed = 20261221; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, gau = () => { let u = 0, v = 0; while(!u) u = rnd(); while(!v) v = rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); };
+  const d = new Float64Array(n), ord = new Int32Array(n), pos = new Int32Array(n);
+  for(let s=0; s<nSim; s++){
+    for(let i=0;i<n;i++){ const [m, sd] = CLOCK_SD(E[i]); d[i] = E[i]*Math.exp(m + sd*gau()); ord[i] = i; }
+    ord.sort((a,b)=>d[a]-d[b]); for(let j=0;j<n;j++) pos[ord[j]] = j;
+    // best score left after a given start position, skipping one player: top two from the end
+    const b1 = new Float64Array(n+1).fill(-1), b1i = new Int32Array(n+1).fill(-1), b2 = new Float64Array(n+1).fill(-1);
+    for(let j=n-1;j>=0;j--){ const x = S[ord[j]]; if(x > b1[j+1]){ b2[j] = b1[j+1]; b1[j] = x; b1i[j] = ord[j]; } else { b1[j] = b1[j+1]; b1i[j] = b1i[j+1]; b2[j] = Math.max(b2[j+1], x); } }
+    for(const R of res){ const pA = pos[R.i]; if(pA < g1) continue; R.at++;
+      if(pA >= g1 + g2 + 1) R.last++;                 // passes on him: others take g2 more (and you take someone else)
+      const st = pA <= g1 + g2 ? g1 + g2 + 1 : g1 + g2; // taking him now: the others' g2 picks, then what's left
+      const best = st >= n ? 0 : (b1i[st]===R.i ? b2[st] : b1[st]); R.sumNext += Math.max(0, best); R.nIn++; } }
+  return res.map(R=>({r:P[R.i], score:S[R.i], at:R.at/nSim, last:R.last/nSim, ev:R.nIn ? S[R.i] + R.sumNext/R.nIn : null}));
+}
+function OnClock({B, taken, picks, nxt, eOf, score, forYou, onOpen}){
+  const g1 = Math.max(0, nxt[0].no - picks.length - 1), g2 = nxt[1] ? nxt[1].no - nxt[0].no - 1 : null;
+  const R = useMemo(()=>{ if(g2==null) return null; const pool = B.rows.filter(r=>!taken.has(r.k) && r.v>0 && r.pos!=='PK').sort((a,b)=>eOf(a)-eOf(b));
+    return clockSim(pool, score, eOf, g1, g2, 400).filter(x=>x.ev!=null).sort((a,b)=>b.ev-a.ev); }, [picks.length, g1, g2, forYou, B]);
+  if(!R || !R.length) return null;
+  const best = R[0], topV = [...R].sort((a,b)=>b.score-a.score)[0], pc = x => Math.round(100*x)+'%', lab = p => `${p.r}.${String(p.inR).padStart(2,'0')}`;
+  return html`<div class="panel"><h2>${g1===0 ? 'You\'re on the clock' : `Your pick ${lab(nxt[0])} is ${g1} pick${g1===1?'':'s'} away`}</h2>
+    <p class="sub">Take <b>${best.r.n}</b>.${topV.r.k!==best.r.k ? ` ${topV.r.n} is worth a little more on his own, but he's there at ${lab(nxt[1])} ${pc(topV.last)} of the time${best.last<topV.last ? `, against ${pc(best.last)} for ${best.r.n}` : ''}: ${best.r.n} now and the best player left at ${lab(nxt[1])} adds up to more.` : ` He's the best value here, and he's back to you at ${lab(nxt[1])} only ${pc(best.last)} of the time.`}</p>
+    <div class="tblwrap" style=${{marginTop:8}}><table><thead><tr><th>Player</th><th>${forYou ? 'For you' : 'Value'}</th>${g1>0 ? html`<th>There at ${lab(nxt[0])}</th>` : null}<th>Lasts to ${lab(nxt[1])}</th><th>Both picks</th></tr></thead><tbody>
+      ${R.slice(0, 8).map((x,i)=>html`<tr key=${x.r.k} class="clk" onClick=${()=>onOpen(x.r)}><td class="nm"><${PosTag} p=${x.r.pos}/> ${x.r.n}${i===0 ? html` <span class="tag">take</span>` : null}</td><td class="mono">${fmtV(x.score)}</td>${g1>0 ? html`<td class="mono">${pc(x.at)}</td>` : null}<td class="mono">${pc(x.last)}</td><td class="mono">${fmtV(x.ev)}</td></tr>`)}
+    </tbody></table></div>
+    <p class="note" style=${{marginTop:6}}>${g1} pick${g1===1?'':'s'} before yours, ${g2} between ${lab(nxt[0])} and ${lab(nxt[1])}. Simulated 400 times with how far real drafts stray from expert rank (measured on a 12-team 2026 draft); "Both picks" = his value + the best player likely left at ${lab(nxt[1])}. Other teams' needs aren't modelled.</p></div>`;
+}
+
 function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   const [sub, setSub] = useState(()=>lsGet('dvb.draftSub', 'board')), setS = v => { setSub(v); lsSet('dvb.draftSub', v); };
   const S0 = useSleeper(), [kind, setKind] = useState(()=>lsGet('dvb.draftKind', null)), [when, setWhen] = useState('now'), [pos, setPos] = useState('ALL'), [q, setQ] = useState('');
@@ -3189,7 +3229,9 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
       if(!pick){ setDr({none:true}); return; } const [d, picks] = await Promise.all([slp('draft/'+pick.draft_id), slp('draft/'+pick.draft_id+'/picks').catch(()=>[])]); setDr({...d, picks:picks||[], at:Date.now()}); }
     catch(e){ setErr(e.code||'http'); } finally{ setBusy(false); } };
   useEffect(()=>{ setDr(null); if(lid) loadDraft(); }, [lid]);
-  useEffect(()=>{ if(!dr || dr.status!=='drafting') return; const t = setInterval(loadDraft, 20000); return ()=>clearInterval(t); }, [dr && dr.status, lid]);
+  // every 20 seconds while the draft is live; every 5 when your pick is within 4
+  useEffect(()=>{ if(!dr || dr.status!=='drafting') return; const u = S0.conn && S0.conn.uid, sl = dr.draft_order && u ? dr.draft_order[u] : null, n = (dr.picks||[]).length, nx = nextPicks(dr, n, sl)[0];
+    const t = setInterval(loadDraft, nx && nx.no - n <= 4 ? 5000 : 20000); return ()=>clearInterval(t); }, [dr && dr.status, lid, dr && dr.picks && dr.picks.length]);
   const subSeg = html`<div class="inseg"><${Seg} label="Draft view" value=${sub} onChange=${setS} opts=${[['board','Draft board'],['past','Past drafts']]}/></div>`;
   if(sub==='past') return html`${subSeg}${lid ? html`<${PastDrafts} M=${M} players=${players} cfg=${cfg} idx=${idx} lid=${lid} onOpen=${onOpen}/>` : html`<div class="panel empty"><b>Connect a Sleeper league</b><span>On the Trade tab: enter your username and pick a league. Its past drafts show up here.</span></div>`}`;
   if(!B) return html`<div class="panel empty"><b>Building the draft board</b><span>One moment.</span></div>`;
@@ -3234,6 +3276,9 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
         ${linked ? html`<${Seg} label="Drafted players" value=${hide?'hide':'show'} onChange=${v=>setHide(v==='hide')} opts=${[['hide','Hide drafted'],['show','Show all']]}/>` : null}
         ${(rosterRows.length || linked) ? html`<${Seg} label="Order" value=${sort} onChange=${setSort} opts=${[['board','Best available'],['you','Best for you']]}/>` : null}
       </div></div>` : null}
+    ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${forYou} onOpen=${onOpen}
+        eOf=${(()=>{ const ix = k==='redraft' ? 2 : (cfg.sf || cfg.qb>=2 ? 0 : 1), mx = B.rows.reduce((a,r)=>Math.max(a, (r.ecr&&r.ecr[ix])||0), 0); return r => (r.ecr && r.ecr[ix]) || Math.max(mx+1, r.rank); })()}
+        score=${forYou ? (r=>r.v*fit(r)) : (r=>r.v)}/>` : null}
     <div class="toolbar"><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
       <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
     ${when==='pre' && k==='redraft' ? html`<${PreReview} rows=${B.rows} players=${players} cfg=${cfg} season=${M.season} onOpen=${onOpen}/>` : null}
@@ -3358,34 +3403,9 @@ function PickHistory({H, sc, players, idx, cfg, season}){
     ${ws.slice(0,6).map(w=>html`<div key=${w} style=${{marginTop:8}}><b>Before week ${w}</b><ul class="why">${Object.entries(W[w]).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([s, c])=>{ const p = byK[byS[s]]; if(!p) return null; const r = since(p, w);
       return html`<li key=${s}><${PosTag} p=${p.pos}/> ${p.n} <span class="note">+${fmtAdds(c)} adds · ${r ? `${fmt(r[0],1)} a game since (${r[1]} g)` : 'no games yet'}</span></li>`; })}</ul></div>`)}
     <p class="note">The archive started Dec 9 2026 and grows each day.</p></div>`; }
-// ---------- Starts and sits (Dec 20 2026) ----------
-// Each player's rank at his position by this week's blended projection against his usual rank (points per game this season,
-// your scoring), both among players available this week. A start beats his usual rank by 3+ spots and 1.25x and is inside
-// the starter level for your lineup, leaving out players who usually rank in the top half of starters (nobody benches them); a
-// sit is a usual starter who falls by as much, out of the top half.
-function startSit(P, W, cfg, season){
-  const A = P.filter(x=>!x.why && x.o).map(x=>{ const l = seasonPts((x.p.s||{})[season], x.p.pos, cfg); return {...x, ppg:l ? l.ppg : null, gn:l ? l.gn : 0}; });
-  const N = replacement(A.map(x=>({pos:x.p.pos, ppg:x.proj})), {...DEF, ...cfg}).N, start = [], sit = [];
-  const done = t => W.lastW[t]===W.wk, ordN = n => n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');
-  const why = (x, up) => { const out = [], q = x.p.pos, nA = Object.keys(W.rankAl).filter(k=>k.endsWith(q) && k.length-q.length<=3).length || 32;
-    if(up && x.vac) out.push(`${x.vac.lead} is out, so he takes on more of the work.`);
-    if(x.dr && up && x.dr.rank<=8) out.push(`${x.o} allows the ${x.dr.rank===1 ? '' : ordN(x.dr.rank)+'-'}most points to ${q}s.`);
-    if(x.dr && !up && x.dr.rank>nA-8){ const k = nA-x.dr.rank+1; out.push(`${x.o} allows the ${k===1 ? '' : ordN(k)+'-'}fewest points to ${q}s.`); }
-    if(x.imp!=null && W.avg && (up ? x.imp >= W.avg+2 : x.imp <= W.avg-2)) out.push(`Vegas has ${x.t} scoring ${fmt(x.imp,1)} (average team: ${fmt(W.avg,1)}).`);
-    if(x.n && x.n.note) out.push(x.n.note+(/[.!?)]$/.test(x.n.note) ? '' : '.'));
-    if(!out.length) out.push(up ? 'No single driver: recent usage and the projections are above his season average.' : 'No single driver: recent usage and the projections are below his season average.');
-    return out.slice(0,3); };
-  POS.forEach(q=>{ const X = A.filter(x=>x.p.pos===q), n = N[q]||0; if(!n) return;
-    [...X].sort((a,b)=>b.proj-a.proj).forEach((x,i)=>x.pr = i+1);
-    const U = X.filter(x=>x.ppg!=null && x.gn>=3).sort((a,b)=>b.ppg-a.ppg); U.forEach((x,i)=>x.sr = i+1);
-    U.forEach(x=>{ if(done(x.t)) return; const hi = Math.max(x.sr, x.pr), lo = Math.min(x.sr, x.pr); if(hi-lo < 3 || hi/lo < 1.25) return; x.gap = Math.log(hi/lo);
-      if(x.pr < x.sr && x.pr <= n && x.sr > n/2) start.push({...x, reasons:why(x, true)});
-      else if(x.pr > x.sr && x.sr <= n && x.pr > n/2) sit.push({...x, reasons:why(x, false)}); }); });
-  start.sort((a,b)=>b.gap-a.gap); sit.sort((a,b)=>b.gap-a.gap);
-  return {start, sit, N}; }
 function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
   const [srt, setSrt] = useState('blend');
-  const S0 = useSleeper(), [sub0, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), sub = forceSub || sub0, [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState(''), [ssPos, setSsPos] = useState('ALL'), [ssMine, setSsMine] = useState(false);
+  const S0 = useSleeper(), [sub0, setSub] = useState(()=>lsGet('dvb.weekSub', 'proj')), sub = forceSub || sub0, [pos, setPos] = useState(()=>lsGet('dvb.strPos', 'QB')), [trend, setTrend] = useState(null), [onlyFree, setOnlyFree] = useState(true), [q, setQ] = useState('');
   const setS = v => { setSub(v); lsSet('dvb.weekSub', v); }, setP = v => { setPos(v); lsSet('dvb.strPos', v); };
   const sc = D.sched, season = sc && sc.season;
   useEffect(()=>{ slp('players/nfl/trending/add?lookback_hours=48&limit=200').then(a=>setTrend(Object.fromEntries((a||[]).map(x=>[x.player_id, x.count])))).catch(()=>setTrend(D.trend && D.trend.add ? Object.fromEntries(D.trend.add) : {})); }, [D.trend]);
@@ -3458,7 +3478,7 @@ function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
       <span style=${{minWidth:0}}><div class="nm">${x.p.n}${extra||null}${x.why ? html` <span class="tag inj">${x.why}</span>` : x.n && x.n.status==='questionable' ? html` <span class="tag inj">Q</span>` : null}</div>
         <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/>${x.o ? html`<span>${W.home[x.t] ? 'vs' : '@'} ${x.o}</span>` : null}${!x.why ? html`<span>${statTxt(x)}</span>` : null}${x.imp!=null && !x.why ? html`<span>team ${fmt(x.imp,1)}</span>` : null}${ownOf(x.p)!=null ? html`<span title="Share of ESPN leagues rostering him">${fmt(ownOf(x.p),0)}% rostered</span>` : null}</div>${!x.why && (x.sleeper!=null || x.espn!=null) ? html`<div class="meta" style=${{marginTop:2}}><span>Board ${fmt(x.own,1)}</span>${x.sleeper!=null ? html`<span>Sleeper ${fmt(x.sleeper,1)}</span>` : null}${x.espn!=null ? html`<span>ESPN ${fmt(x.espn,1)}</span>` : null}</div>` : null}${x.n && x.n.note ? html`<div class="note" style=${{marginTop:2}}>${x.n.note}</div>` : null}</span>
       <span class="mono" style=${{textAlign:'right'}}>${x.why ? '–' : fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>proj</div></span></button>`;
-  const head = forceSub ? null : html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['ss','Starts & sits'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]}/></div>`;
+  const head = forceSub ? null : html`<div class="moreseg"><${Seg} label="This week" value=${sub} onChange=${setS} opts=${[['proj','Projections'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]}/></div>`;
   const note = html`<p class="note" style=${{padding:'0 4px'}}>Board projection: recent usage × efficiency, scored your way, adjusted for the team's Vegas total. Teammates share the work, and daily news (out, back, role) is applied. One game is mostly luck: close calls are coin flips.</p>`;
   if(sub==='usage') return html`<${UsageView} players=${players} season=${season} cfg=${cfg} M=${M} onOpen=${onOpen} head=${head} mine=${mine} sched=${sc}/>`;
   if(sub==='lineup'){
@@ -3509,23 +3529,6 @@ function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
           ${c.r.length ? html`<ul class="why" style=${{margin:'0 14px 10px 44px'}}>${c.r.map(r=>html`<li key=${r.k}><b>${r.t}.</b> <span class="note">${r.h}</span></li>`)}</ul>` : html`<p class="note" style=${{margin:'0 14px 10px 44px'}}>Popular add with nothing in the stats yet: usually news (an injury ahead of him, a signing or a trade). Check the news before you spend on him.</p>`}</div>`; }) : html`<div class="empty" style=${{padding:16}}>No obvious pickups right now.</div>`}</div>
       <p class="note" style=${{padding:'0 4px'}}>Adds = Sleeper adds across all its leagues, last 2 days (from the daily snapshot where Sleeper can't be reached). The history lines are averages from 2015-25 weekly stats: most big games and usage jumps fade, while a lead back's absence reliably moves work to the next man up.</p>
       ${D.trendh && D.trendh.days ? html`<${PickHistory} H=${D.trendh} sc=${sc} players=${players} idx=${idx} cfg=${cfg} season=${season}/>` : null}${note}`; }
-  if(sub==='ss'){
-    const S2 = startSit(P, W, cfg, season), my = ssMine && mine, keep = x => (ssPos==='ALL' || x.p.pos===ssPos) && (!my || mine.has(x.p.k));
-    // up to this many a position, so one deep position can't fill the list
-    const cut = L => { if(my || ssPos!=='ALL') return L.filter(keep).slice(0, 15); const n = {}; return L.filter(x=>(n[x.p.pos] = (n[x.p.pos]||0)+1) <= (x.p.pos==='QB' || x.p.pos==='TE' ? 3 : 4)); };
-    const byPos = (a,b) => POS.indexOf(a.p.pos)-POS.indexOf(b.p.pos) || b.proj-a.proj, when = x => { const d = new Date(W.kick[x.t]+'T12:00:00'); return isNaN(d) ? '' : d.toLocaleDateString([], {weekday:'short'}); };
-    const line = (x, kind) => html`<div key=${x.p.k} class="pickrow"><button class="row" onClick=${()=>open(x)}><span class=${'rk '+(kind==='start'?'up':'dn')} style=${{color:kind==='start'?'var(--good)':'var(--bad)'}}>${kind==='start'?'▲':'▼'}</span>
-          <span style=${{minWidth:0}}><div class="nm"><span class="nmt">${x.p.n}</span>${mine && mine.has(x.p.k) ? html` <span class="tag">yours</span>` : null}${x.n && x.n.status==='questionable' ? html` <span class="tag inj">Q</span>` : null}</div>
-            <div class="meta"><${PosTag} p=${x.p.pos}/><${TeamTag} t=${x.p.team}/><span>${W.home[x.t] ? 'vs' : '@'} ${x.o} · ${when(x)}</span><span>usually ${x.p.pos}${x.sr} → <b>${x.p.pos}${x.pr}</b> this week</span></div></span>
-          <span class="mono" style=${{textAlign:'right'}}>${fmt(x.proj,1)}<div class="meta" style=${{justifyContent:'flex-end'}}>avg ${fmt(x.ppg,1)}</div></span></button>
-        <ul class="why" style=${{margin:'0 14px 10px 44px'}}>${x.reasons.map(t=>html`<li key=${t}>${t}</li>`)}</ul></div>`;
-    const list = (L, kind, t, d) => { const xs = cut(L).sort(byPos); return html`<div class="panel s6" style=${{padding:0,alignSelf:'start'}}><div style=${{padding:'14px 14px 8px'}}><h2>${t}</h2><p class="sub">${d}</p></div>${xs.length ? xs.map(x=>line(x, kind)) : html`<div class="empty" style=${{padding:16}}>${my ? 'None of your players' : 'Nobody'} ${ssPos==='ALL' ? '' : 'at '+ssPos+' '}stands out here.</div>`}</div>`; };
-    return html`${head}<div class="panel"><h2>Starts & sits · week ${W.wk}</h2>
-        <p class="sub">Players projected well above or below where they usually rank, in your scoring. Players who are out or on a bye aren't listed; finished games drop off at the next daily refresh.</p>
-        <div class="controls" style=${{marginTop:10,flexWrap:'wrap',gap:8}}><${Seg} label="Position" value=${ssPos} onChange=${setSsPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/>
-          ${mine ? html`<${Seg} label="Whose players" value=${ssMine?'mine':'all'} onChange=${v=>setSsMine(v==='mine')} opts=${[['all','Everyone'],['mine','My roster']]}/>` : null}</div></div>
-      <div class="dash">${list(S2.start, 'start', 'Start', 'Better than usual, and good enough to start this week.')}${list(S2.sit, 'sit', 'Sit', 'Usually a starter, but a worse week than his ranking suggests.')}</div>
-      <p class="note" style=${{padding:'0 4px'}}>Usual rank = points per game this season among players available this week (3+ games). Starter level for week ${W.wk} in your lineup: ${POS.filter(q2=>S2.N[q2]).map(q2=>q2+S2.N[q2]).join(', ')}. "Sit" means look for a better option, not bench at all costs. These calls come straight from the blended projections and haven't been tested on their own.</p>${note}`; }
   const nq = normName(q);
   if(sub==='stream'){
     const rows = P.filter(x=>x.p.pos===pos && !x.why && (!onlyFree || isFree(x))).sort((a,b)=>b.proj-a.proj).slice(0, 30);
@@ -4243,7 +4246,7 @@ const SECS = [
   {id:'home', l:'Home', d:'Your board at a glance', ic:TABS[0][2]},
   {id:'players', l:'Players', d:'Every player valued in your format', ic:TABS[1][2], subs:[['rank','Rankings'],['market','Buy / Sell'],['chart','Value chart'],['compare','Compare'],['short','Shortlist']]},
   {id:'league', l:'My League', d:'Team report, road map, trades, waivers and the calculator', ic:TABS[3][2]},
-  {id:'week', l:'This Week', d:'Projections, starts and sits, pickups, streamers, usage and your lineup', ic:TABS[5][2], subs:[['proj','Projections'],['ss','Starts & sits'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]},
+  {id:'week', l:'This Week', d:'Projections, pickups, streamers, usage and your lineup', ic:TABS[5][2], subs:[['proj','Projections'],['pick','Pickups'],['stream','Streamers'],['usage','Usage'],['lineup','My lineup']]},
   {id:'draft', l:'Draft', d:'Rookies, picks and draft boards', ic:TABS[4][2], subs:[['rookies','Rookie rankings'],['board','Draft board'],['picks','Pick values'],['past','Past classes']]},
   {id:'settings', l:'Settings', d:'Your league format and how the board works', ic:null, subs:[['format','Format'],['method','Method']]} ];
 const OLDV = {home:['home'], board:['players','rank'], market:['players','market'], chart:['players','chart'], compare:['players','compare'], short:['players','short'],
