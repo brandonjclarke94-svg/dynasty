@@ -3176,12 +3176,15 @@ function PastDrafts({M, players, cfg, idx, lid, onOpen}){
 // 0.21 for 61-120, 0.13 after). For each of your top options that gives: the chance he's there at your pick, the chance he
 // lasts to your following pick if you pass, and what taking him now is worth across both picks (his value + the best player
 // still there at your following pick, averaged over the 400 drafts). The pick is the one worth most across both turns.
-// Values are the board's (or "best for you" with the bench weights when that order is on).
+// Values are for your team whenever your picks are known (Dec 21 2026: before, only with "best for you" on, so a second
+// QB could be advised in a 1QB league): lineup gain plus the bench weights, and the next pick judged on the roster after this one.
 const CLOCK_SD = e => e<=24 ? [0.08,0.53] : e<=60 ? [-0.02,0.31] : e<=120 ? [0.02,0.21] : [-0.07,0.13];
-function clockSim(pool, score, eOf, g1, g2, nSim){
+function clockSim(pool, score, eOf, g1, g2, nSim, after){
   const P = pool.slice(0, 260), n = P.length, E = P.map(eOf), S = P.map(score);
   const top = P.map((_,i)=>i).sort((a,b)=>S[b]-S[a]).slice(0, 10);
-  const res = top.map(i=>({i, at:0, last:0, sumNext:0, nIn:0}));
+  // with your roster known, the player at your next pick is valued for the roster after this one (take a QB now, and a second
+  // QB at the next pick counts only as a backup)
+  const res = top.map(i=>({i, at:0, last:0, sumNext:0, nIn:0, S2: after ? Float64Array.from(P, (r,j)=>j===i ? -1 : after(P[i])(r)) : null}));
   let seed = 20261221; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, gau = () => { let u = 0, v = 0; while(!u) u = rnd(); while(!v) v = rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); };
   const d = new Float64Array(n), ord = new Int32Array(n), pos = new Int32Array(n);
   for(let s=0; s<nSim; s++){
@@ -3193,13 +3196,14 @@ function clockSim(pool, score, eOf, g1, g2, nSim){
     for(const R of res){ const pA = pos[R.i]; if(pA < g1) continue; R.at++;
       if(pA >= g1 + g2 + 1) R.last++;                 // passes on him: others take g2 more (and you take someone else)
       const st = pA <= g1 + g2 ? g1 + g2 + 1 : g1 + g2; // taking him now: the others' g2 picks, then what's left
-      const best = st >= n ? 0 : (b1i[st]===R.i ? b2[st] : b1[st]); R.sumNext += Math.max(0, best); R.nIn++; } }
+      let best; if(R.S2){ best = 0; for(let j=st;j<n;j++){ const x = R.S2[ord[j]]; if(x > best) best = x; } } else best = st >= n ? 0 : (b1i[st]===R.i ? b2[st] : b1[st]);
+      R.sumNext += Math.max(0, best); R.nIn++; } }
   return res.map(R=>({r:P[R.i], score:S[R.i], at:R.at/nSim, last:R.last/nSim, ev:R.nIn ? S[R.i] + R.sumNext/R.nIn : null}));
 }
-function OnClock({B, taken, picks, nxt, eOf, score, forYou, onOpen}){
+function OnClock({B, taken, picks, nxt, eOf, score, after, forYou, onOpen}){
   const g1 = Math.max(0, nxt[0].no - picks.length - 1), g2 = nxt[1] ? nxt[1].no - nxt[0].no - 1 : null;
   const R = useMemo(()=>{ if(g2==null) return null; const pool = B.rows.filter(r=>!taken.has(r.k) && r.v>0 && r.pos!=='PK').sort((a,b)=>eOf(a)-eOf(b));
-    return clockSim(pool, score, eOf, g1, g2, 400).filter(x=>x.ev!=null).sort((a,b)=>b.ev-a.ev); }, [picks.length, g1, g2, forYou, B]);
+    return clockSim(pool, score, eOf, g1, g2, 400, after).filter(x=>x.ev!=null).sort((a,b)=>b.ev-a.ev); }, [picks.length, g1, g2, forYou, B]);
   if(!R || !R.length) return null;
   const best = R[0], topV = [...R].sort((a,b)=>b.score-a.score)[0], pc = x => Math.round(100*x)+'%', lab = p => `${p.r}.${String(p.inR).padStart(2,'0')}`;
   return html`<div class="panel"><h2>${g1===0 ? 'You\'re on the clock' : `Your pick ${lab(nxt[0])} is ${g1} pick${g1===1?'':'s'} away`}</h2>
@@ -3207,7 +3211,7 @@ function OnClock({B, taken, picks, nxt, eOf, score, forYou, onOpen}){
     <div class="tblwrap" style=${{marginTop:8}}><table><thead><tr><th>Player</th><th>${forYou ? 'For you' : 'Value'}</th>${g1>0 ? html`<th>There at ${lab(nxt[0])}</th>` : null}<th>Lasts to ${lab(nxt[1])}</th><th>Both picks</th></tr></thead><tbody>
       ${R.slice(0, 8).map((x,i)=>html`<tr key=${x.r.k} class="clk" onClick=${()=>onOpen(x.r)}><td class="nm"><${PosTag} p=${x.r.pos}/> ${x.r.n}${i===0 ? html` <span class="tag">take</span>` : null}</td><td class="mono">${fmtV(x.score)}</td>${g1>0 ? html`<td class="mono">${pc(x.at)}</td>` : null}<td class="mono">${pc(x.last)}</td><td class="mono">${fmtV(x.ev)}</td></tr>`)}
     </tbody></table></div>
-    <p class="note" style=${{marginTop:6}}>${g1} pick${g1===1?'':'s'} before yours, ${g2} between ${lab(nxt[0])} and ${lab(nxt[1])}. Simulated 400 times with how far real drafts stray from expert rank (measured on a 12-team 2026 draft); "Both picks" = his value + the best player likely left at ${lab(nxt[1])}. Other teams' needs aren't modelled.</p></div>`;
+    <p class="note" style=${{marginTop:6}}>${g1} pick${g1===1?'':'s'} before yours, ${g2} between ${lab(nxt[0])} and ${lab(nxt[1])}. Simulated 400 times with how far real drafts stray from expert rank (measured on a 12-team 2026 draft); "Both picks" = his value + the best player likely left at ${lab(nxt[1])}. Other teams' needs aren't modelled.${forYou ? ' Values are for your roster: a player who would only sit on your bench counts for less.' : ''}</p></div>`;
 }
 
 function Draft({M, players, cfg, setCfg, D, onOpen, now}){
@@ -3287,7 +3291,8 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   // added ~20 points a season and ~5% more top-3 finishes in both 1QB and superflex: a backup WR got used (byes, injuries,
   // flex) far more than a backup QB or RB, which waivers replace about as well.
   const BENCH = {QB:0.25, RB:0.25, WR:0.85, TE:0.55};
-  const fit = r => { if(r.pos==='PK' || !(r.v>0)) return 1; const gain = lineup([...rosterRows, r], cfg, x=>x.v).tot - base0.tot, b = BENCH[r.pos]!=null ? BENCH[r.pos] : 0.55; return b + (1-b)*Math.min(1, Math.max(0, gain)/r.v); };   // what he adds to your lineup, not just whether he'd start (a 3rd QB who'd bump a good one adds little)
+  const fitOn = (ros, b0) => r => { if(r.pos==='PK' || !(r.v>0)) return 1; const gain = lineup([...ros, r], cfg, x=>x.v).tot - b0, b = BENCH[r.pos]!=null ? BENCH[r.pos] : 0.55; return b + (1-b)*Math.min(1, Math.max(0, gain)/r.v); };
+  const fit = fitOn(rosterRows, base0.tot);   // what he adds to your lineup, not just whether he'd start (a 3rd QB who'd bump a good one adds little)
   const slots = {QB:(cfg.qb||1), RB:cfg.rb||2, WR:cfg.wr||3, TE:cfg.te||1}, have = {QB:0,RB:0,WR:0,TE:0}; [...base0.used].forEach(r=>{ if(have[r.pos]!=null) have[r.pos]++; });
   const need = POS.filter(p=>have[p] < slots[p] + (p==='QB' && (cfg.sf||cfg.qb>=2) ? 1 : 0));
   const nq = normName(q), linked = !!(dr && !dr.none);
@@ -3315,9 +3320,9 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
         ${linked ? html`<${Seg} label="Drafted players" value=${hide?'hide':'show'} onChange=${v=>setHide(v==='hide')} opts=${[['hide','Hide drafted'],['show','Show all']]}/>` : null}
         ${(rosterRows.length || linked) ? html`<${Seg} label="Order" value=${sort} onChange=${setSort} opts=${[['board','Best available'],['you','Best for you']]}/>` : null}
       </div></div>` : null}
-    ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${forYou} onOpen=${onOpen}
+    ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${rosterRows.length>0} onOpen=${onOpen}
         eOf=${(()=>{ const ix = k==='redraft' ? 2 : (cfg.sf || cfg.qb>=2 ? 0 : 1), mx = B.rows.reduce((a,r)=>Math.max(a, (r.ecr&&r.ecr[ix])||0), 0); return r => (r.ecr && r.ecr[ix]) || Math.max(mx+1, r.rank); })()}
-        score=${forYou ? (r=>r.v*fit(r)) : (r=>r.v)}/>` : null}
+        score=${rosterRows.length ? (r=>r.v*fit(r)) : (r=>r.v)} after=${rosterRows.length ? (c=>{ const ros = [...rosterRows, c], f = fitOn(ros, lineup(ros, cfg, x=>x.v).tot); return r=>r.v*f(r); }) : null}/>` : null}
     <div class="toolbar"><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
       <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
     ${when==='pre' && k==='redraft' ? html`<${PreReview} rows=${B.rows} players=${players} cfg=${cfg} season=${M.season} onOpen=${onOpen}/>` : null}
