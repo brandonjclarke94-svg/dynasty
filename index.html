@@ -2305,6 +2305,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
    <div class="sheet" role="dialog" aria-modal="true" aria-label=${r.n}>
     <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} onCompare=${onCompare} sub=${r.tier===99?'depth':'tier '+r.tier}/>
     <${Verdict} r=${r} M=${M}/>
+    <${NextYearLine} r=${r} M=${M}/>
     <p class="note">${fmtSummary(M.cfg)} · ${r.dp ? 'drafted pick '+r.dp : 'draft slot unknown'}${r.pubPos ? ` · FantasyCalc price ${fmtV(r.pubV)}` : ''}</p>
     ${st.ret ? html`<p class="mktnote below">${st.ret>=1 ? 'Retired' : 'Retirement news'}: ${r.ovr && r.ovr.note ? r.ovr.note : ''}. Out for the rest of this season; his value keeps only the ${fmt(100*(1-Math.min(1,st.ret)),0)}% chance he plays again${st.ret<1 ? ' (young players who walk away usually stay retired, but some come back)' : ''}.</p>` : null}
     ${r.pubFlag && !st.ret ? html`<p class=${'mktnote '+r.pubFlag}>The board and the public market disagree a lot here: board ${r.pos}${r.prank} (${fmtV(r.v)}), market ${r.pos}${r.pubPos} (${fmtV(r.pubV)}). ${r.pubFlag==='above' ? 'Either the market is missing something the stats show, or it knows something they don\'t (role, injury, age): worth a news check before you buy.' : 'The market likes him more than his production does: a sell candidate, unless there\'s news behind it.'}</p>` : null}
@@ -2457,6 +2458,35 @@ function teamDirs(teams, c, N){
   return {dir, rNow, rFut, rAll, rRec}; }
 // trade finder: packages that raise your value on this board and/or your starting lineup, which the other manager should
 // see as fair or better at consensus (market) prices, and that don't gut his lineup by his own (market) read
+// ---------- A year from now (Dec 21 2026) ----------
+// How a player's value usually moves over the next 12 months compared with a typical player's, measured, not projected. The
+// board's own season-by-season projection barely predicted who loses value (rank correlation 0.09 against the board's actual
+// value a year later, 2018-24), because the big driver is regression: players valued high after a strong season tend to come
+// back. So the change was measured: every top-250 player each late August 2018-2024 (1,750 player-years, superflex 12-team
+// PPR) against his value a year later, by position x age, position x tier (top 12 / 13-36 / lower at his position) and
+// position x NFL season (rookie year, second year). Fitted on six seasons and tested on the seventh, in turn: it cut the
+// average miss from 38.5 (no change) and 35.7 (the projection) to 32.4, ranked who drops most at 0.37, and won every season.
+// Shown relative to a typical player (the whole board drifts down about 29% a year on these numbers, a measuring artefact of
+// picking the top 250, so the drift is left out). Future picks move one year closer: the board's -10% a year comes off.
+const NYV_T = {"RB|23-25":0.267,"RB|<23":0.15,"QB|<23":0.029,"QB|29-31":-0.101,"RB|25-27":-0.016,"WR|25-27":0.195,"WR|29-31":-0.166,"QB|25-27":-0.075,"QB|23-25":0.046,"WR|23-25":0.209,"TE|27-29":-0.015,"TE|29-31":-0.132,"TE|23-25":0.075,"WR|<23":0.164,"QB|27-29":-0.073,"QB|31+":-0.067,"RB|27-29":-0.193,"WR|27-29":-0.03,"RB|29-31":-0.128,"TE|25-27":0.005,"WR|31+":-0.205,"TE|31+":-0.038,"TE|<23":0.064,"RB|31+":-0.034,"RB|top":0.083,"QB|top":0.129,"WR|top":0.126,"QB|mid":-0.117,"TE|top":0.006,"WR|mid":0.09,"RB|mid":-0.042,"WR|low":-0.063,"RB|low":-0.037,"TE|mid":-0.064,"QB|low":-0.306,"RB|yr0":-0.109,"RB|yr1":0.112,"QB|yr2":0.319,"QB|yr0":0.016,"RB|yr2":0.11,"WR|yr0":-0.071,"QB|yr1":-0.537,"TE|yr0":-0.074,"TE|yr2":0.021,"WR|yr2":0.112,"WR|yr1":0.16,"TE|yr1":0.006};
+function nyvBand(a){ return a<23 ? '<23' : a<25 ? '23-25' : a<27 ? '25-27' : a<29 ? '27-29' : a<31 ? '29-31' : '31+'; }
+function nextYear(r, season){
+  if(!r) return null;
+  if(r.pos==='PK'){ const y = r.yr || +String(r.k||'').slice(2,6); return y && y > season+1 ? {rel:1/0.9, why:['A future pick: a year closer to its draft, so the board\'s 10%-a-year discount comes off.']} : {rel:1, why:['This draft\'s pick: it becomes the rookie it usually turns into.']}; }
+  if(!POS.includes(r.pos) || r.ageNow==null) return null;
+  const q = r.pos, band = nyvBand(r.ageNow), tier = (r.prank||999)<=12 ? 'top' : (r.prank||999)<=36 ? 'mid' : 'low';
+  const dy = r.dy || (r.p && r.p.dy) || null, yr = dy && dy===season ? 1 : dy && dy===season-1 ? 2 : 0;
+  const parts = [[q+'|'+band, `${q}s aged ${band.replace('<','under ').replace('+',' and up')}`], [q+'|'+tier, tier==='top' ? `top-12 ${q}s` : tier==='mid' ? `${q}s ranked 13-36` : `${q}s outside the top 36`], [q+'|yr'+yr, yr===1 ? `rookie-year ${q}s` : yr===2 ? `second-year ${q}s` : `${q}s past their second season`]];
+  let lg = 0; const why = [];
+  parts.forEach(([k, lab])=>{ const e = NYV_T[k]||0; lg += e; if(lab && Math.abs(e) >= 0.05) why.push(`${lab} ${e>0 ? 'usually hold up better' : 'usually lose more'} (${e>0?'+':'−'}${Math.round(100*Math.abs(Math.exp(e)-1))}%)`); });
+  return {rel:Math.exp(lg), why}; }
+function NextYearLine({r, M}){
+  if(!M || M.redraft) return null; const x = nextYear(r, M.season); if(!x || r.pos==='PK') return null;
+  const pct = Math.round(100*(x.rel-1)), lab = pct>=8 ? 'should keep value better than most' : pct<=-8 ? 'tends to lose more value than most' : 'should move about like a typical player';
+  return html`<div class="sec nyv"><div class="eyebrow">A year from now</div>
+    <p class="sub" style=${{margin:'4px 0 0'}}><b>${pct>0?'+':pct<0?'−':''}${Math.abs(pct)}% vs a typical player</b>: he ${lab}${x.why.length ? ': '+x.why.join('; ')+'.' : '.'} Roughly ${fmtV(r.v*x.rel)} in today's terms by next August.</p>
+    <p class="note" style=${{margin:'4px 0 0'}}>Measured on every top-250 player's value a year later, 2018-24; tested on seasons it wasn't fitted to.</p></div>`; }
+
 function findTrades(teams, me, c, mv, nowV){
   const star = c.star, lam = ({win:1, neutral:0.5, rebuild:0.15})[c.mode] ?? 0.5, V = r => r.v;
   // "Your starters" = this season: the points each starter is still expected to add above replacement (the redraft board, in
@@ -2821,7 +2851,8 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
         const li = r => html`<li key=${r.k}>${r.pos==='PK' ? html`<span class="pos PK">PK</span>` : html`<${PosTag} p=${r.pos}/>`} ${r.n}<span class="mono">${fmtV(r.v)}</span></li>`;
         return html`<div class="panel tf" key=${i}><div class="tfhead"><span class="eyebrow">With ${t.name}</span><button class="btn" onClick=${()=>onLoad(x.give.map(r=>r.k), x.get.map(r=>r.k), x.ti)}>Open in calculator</button></div>
           <div class="tfsides"><div><span class="lbl">You send</span><ul>${x.give.map(li)}</ul></div><div><span class="lbl">You get</span><ul>${x.get.map(li)}</ul></div></div>
-          <div class="tfstats"><div><span>Your value</span><b class=${'mono '+(x.myGain>=0?'up':'dn')}>${x.myGain>=0?'+':''}${fmt(x.myGain)}</b></div><div><span>Your starters</span><b class=${'mono '+(x.myLine>=0.5?'up':x.myLine<=-0.5?'dn':'')}>${x.myLine>=0?'+':''}${fmt(x.myLine)}</b></div><div><span>Market says</span><b class="mono">${Math.abs(x.theirMk)<0.04*Math.max(x.gM,x.rM)?'Even':(x.theirMk>0?'Them +':'You +')+fmt(100*Math.abs(x.theirMk)/Math.max(1,x.gM,x.rM),0)+'%'}</b></div></div>
+          <div class="tfstats"><div><span>Your value</span><b class=${'mono '+(x.myGain>=0?'up':'dn')}>${x.myGain>=0?'+':''}${fmt(x.myGain)}</b></div><div><span>Your starters</span><b class=${'mono '+(x.myLine>=0.5?'up':x.myLine<=-0.5?'dn':'')}>${x.myLine>=0?'+':''}${fmt(x.myLine)}</b></div><div><span>Market says</span><b class="mono">${Math.abs(x.theirMk)<0.04*Math.max(x.gM,x.rM)?'Even':(x.theirMk>0?'Them +':'You +')+fmt(100*Math.abs(x.theirMk)/Math.max(1,x.gM,x.rM),0)+'%'}</b></div>${(()=>{ if(M.redraft) return null; const ny = L2 => L2.reduce((a,r)=>{ const z = nextYear(r, M.season); return a + Math.max(0,r.v)*(z ? z.rel : 1); },0), d = ny(x.get) - ny(x.give);
+            return html`<div title="Both sides as they're likely to be valued next August, relative to a typical player"><span>In a year</span><b class=${'mono '+(d>=0?'up':'dn')}>${d>=0?'+':''}${fmt(d)}</b></div>`; })()}</div>
           <ul class="why">${fitLines(x).map(w=>html`<li key=${'f'+w}><b>${w}</b></li>`)}${why.map(w=>html`<li key=${w}>${w}</li>`)}${hcs.map(([r,s])=>html`<li key=${'hc'+r.k}>${r.n} handcuffs your ${s.n}: insurance if he gets hurt.</li>`)}
             ${x.myLine>=0.5 && pg[1]>0.5 ? html`<li>${x.rkMe[pg[0]] > Math.ceil(x.nT/3) ? 'Fills a need' : 'Upgrades a strength'}: your ${pg[0]} starters rank ${ordn(x.rkMe[pg[0]])} of ${x.nT}, and this adds ${fmt(pg[1])}.</li>` : null}
             ${tg[1]>0.5 ? html`<li>Why they'd say yes: their ${tg[0]} starters rank ${ordn(x.rkThem[tg[0]])} of ${x.nT} and this upgrades them${x.theirMk>=0.04*Math.max(x.gM,x.rM)?', and they win the trade at market prices':''}.</li>` : x.theirMk>=0.04*Math.max(x.gM,x.rM) ? html`<li>Why they'd say yes: at market prices they come out ahead.</li>` : null}
@@ -2996,6 +3027,12 @@ function Report({teams, me, M, cfg, setCfg, mv, nowV, lg, L, onOpen, go, prof}){
       <ul class="why" style=${{marginTop:8}}>${fact.map(f=>html`<li key=${f}>${f}</li>`)}</ul>
       ${timingNote ? html`<p class="note warnt">${timingNote}</p>` : null}</div>
     <div class="panel"><h2>The plan</h2>${plan.length ? html`<ol class="plan">${plan}</ol>` : html`<p class="note">No clear moves right now: the roster fits its direction.</p>`}</div>
+    ${M.redraft ? null : (()=>{ const xs = T.rows.filter(r=>POS.includes(r.pos) && r.v>=15).map(r=>({r, z:nextYear(r, M.season)})).filter(x=>x.z).map(x=>({...x, d:x.r.v*(x.z.rel-1)}));
+      const drop = xs.filter(x=>x.z.rel<=0.92).sort((a,b)=>a.d-b.d).slice(0,4), rise = xs.filter(x=>x.z.rel>=1.08).sort((a,b)=>b.d-a.d).slice(0,4);
+      if(!drop.length && !rise.length) return null; const li = (x, up) => html`<li key=${x.r.k}><button class="lnk" onClick=${()=>onOpen(x.r)}>${x.r.n}</button> (${x.r.pos}, ${fmt(x.r.ageNow,1)}): ${up?'+':'−'}${Math.round(100*Math.abs(x.z.rel-1))}% vs a typical player, about ${up?'+':'−'}${fmt(Math.abs(x.d))} value. ${x.z.why[0] ? x.z.why[0].charAt(0).toUpperCase()+x.z.why[0].slice(1)+'.' : ''}</li>`;
+      return html`<div class="panel"><h2>A year from now</h2><p class="sub">Your players whose value usually moves most over 12 months, against a typical player's (measured 2018-24). ${['rebuild','retool','rising'].includes(dir) ? 'Building for later: the drops are the ones to sell before they show.' : ['contend','closing'].includes(dir) ? 'Contending: keep the ones who help this season; the drops matter for next year.' : ''}</p>
+        ${drop.length ? html`<h3>Sell before the drop</h3><ul class="why">${drop.map(x=>li(x,false))}</ul>` : null}
+        ${rise.length ? html`<h3>Hold: likely to gain</h3><ul class="why">${rise.map(x=>li(x,true))}</ul>` : null}</div>`; })()}
     ${redLock ? null : (()=>{ if(!road || road.rk!==rk) return html`<div class="panel empty"><b>Mapping a trade path…</b><span>Searching the league one trade at a time.</span></div>`;
       if(!road.steps.length) return html`<div class="panel"><h2>Road map</h2><p class="note">No chain of trades clearly helps right now${(cfg.mode||'neutral')!==modeFor ? ': try setting your direction first' : ''}.</p></div>`;
       const S0 = road.start, E = road.end, ph = i => timing.locked ? (i<2 ? 'When trading reopens after the season' : 'Before your rookie draft') : (i<2 ? 'Now' : timing.deadline && timing.wk < timing.deadline ? 'Before the deadline (week '+timing.deadline+')' : 'Next');
