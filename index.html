@@ -3200,6 +3200,30 @@ function clockSim(pool, score, eOf, g1, g2, nSim, after){
       R.sumNext += Math.max(0, best); R.nIn++; } }
   return res.map(R=>({r:P[R.i], score:S[R.i], at:R.at/nSim, last:R.last/nSim, ev:R.nIn ? S[R.i] + R.sumNext/R.nIn : null}));
 }
+// ---------- Teams so far, mid-draft (Dec 22 2026) ----------
+// Each team's picks valued on the same board the draft page uses: starting lineup (best lineup from their picks, your league's
+// slots) and everything drafted. Ranked by the lineup, since that's what wins; open starting spots show what each team still needs.
+function DraftTeams({B, dr, picks, users, uid, cfg, onOpen}){
+  const [open, setOpen] = useState(null);
+  const T = useMemo(()=>{ const byK = Object.fromEntries(B.rows.map(r=>[r.k, r])), nm = Object.fromEntries((users||[]).map(u=>[u.user_id, (u.metadata&&u.metadata.team_name) || u.display_name]));
+    const ids = Object.keys(dr.draft_order||{}); const teams = Object.fromEntries(ids.map(id=>[id, {id, name:nm[id]||'Team '+dr.draft_order[id], slot:dr.draft_order[id], rows:[], n:0}]));
+    picks.forEach(p=>{ const t = teams[p.picked_by]; if(!t) return; t.n++; const r = byK[p._k]; if(r) t.rows.push({...r, _no:p.pick_no, _rd:p.round}); });
+    const slots = {QB:cfg.qb||1, RB:cfg.rb||2, WR:cfg.wr||3, TE:cfg.te||1};
+    const L = Object.values(teams).map(t=>{ const lu = lineup(t.rows, cfg, r=>r.v), have = {QB:0,RB:0,WR:0,TE:0}; [...lu.used].forEach(r=>{ if(have[r.pos]!=null) have[r.pos]++; });
+      const need = POS.filter(q=>have[q] < slots[q]), flexOpen = Math.max(0, (cfg.flex||0) + (cfg.sf||0) - Math.max(0, lu.used.size - POS.reduce((a,q)=>a+Math.min(have[q], slots[q]),0)));
+      return {...t, st:lu.tot, tot:t.rows.reduce((a,r)=>a+Math.max(0,r.v),0), by:lu.by, need, flexOpen, used:lu.used}; }).sort((a,b)=>b.st-a.st || b.tot-a.tot);
+    const top = POS.map(q=>[q, Math.max(1, ...L.map(t=>t.by[q]||0))]); return {L, top:Object.fromEntries(top)}; }, [picks.length, B, users]);
+  if(!T.L.length) return null;
+  return html`<div class="panel"><h2>Teams so far</h2><p class="sub">Each team's picks on this board: the best starting lineup they can field now, and everything they've drafted. Tap a team for its picks.</p>
+    <div class="tscroll" style=${{marginTop:8}}><table class="cmp"><thead><tr><th>#</th><th>Team</th><th>Starters</th><th>All picks</th><th>Still needs</th></tr></thead><tbody>
+      ${T.L.map((t,i)=>html`<tr key=${t.id} onClick=${()=>setOpen(open===t.id ? null : t.id)} style=${{cursor:'pointer',background:t.id===uid?'var(--chip,rgba(0,0,0,.04))':''}}><td class="mono">${i+1}</td>
+        <td><b>${t.name}${t.id===uid ? ' (you)' : ''}</b><div class="note">${POS.filter(q=>t.by[q]>0).map(q=>q+' '+fmtV(t.by[q])).join(' · ') || 'No picks yet'}</div></td>
+        <td class="mono">${fmtV(t.st)}</td><td class="mono">${fmtV(t.tot)}</td><td>${[...t.need, ...(t.flexOpen ? [t.flexOpen+' flex'] : [])].join(', ') || 'Full lineup'}</td></tr>
+        ${open===t.id ? html`<tr key=${t.id+'x'}><td></td><td colspan="4"><ul class="why" style=${{margin:'4px 0'}}>${t.rows.sort((a,b)=>a._no-b._no).map(r=>html`<li key=${r.k}><button class="lnk" onClick=${e=>{ e.stopPropagation(); onOpen(r); }}>${r.n}</button> ${r.pos} · ${r._rd}.${String(((r._no-1)%(dr.settings&&dr.settings.teams||12))+1).padStart(2,'0')} · ${fmtV(r.v)}${t.used.has(r) ? '' : ' (bench)'}</li>`)}</ul></td></tr>` : null}`)}
+    </tbody></table></div>
+    <p class="note" style=${{marginTop:6}}>Values from this draft board (${B.redraft ? 'this season' : 'dynasty'}). Kickers and defenses aren't counted.</p></div>`;
+}
+
 function OnClock({B, taken, picks, nxt, eOf, score, after, forYou, onOpen}){
   const g1 = Math.max(0, nxt[0].no - picks.length - 1), g2 = nxt[1] ? nxt[1].no - nxt[0].no - 1 : null;
   const R = useMemo(()=>{ if(g2==null) return null; const pool = B.rows.filter(r=>!taken.has(r.k) && r.v>0 && r.pos!=='PK').sort((a,b)=>eOf(a)-eOf(b));
@@ -3280,7 +3304,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   if(!B) return html`<div class="panel empty"><b>Building the draft board</b><span>One moment.</span></div>`;
   // who's gone, who's yours
   const uid = S0.conn && S0.conn.uid, picks = (dr && dr.picks) || [], taken = new Set(), mineK = [];
-  picks.forEach(p=>{ const key = idx[p.player_id]; if(key){ taken.add(key); if(p.picked_by===uid) mineK.push(key); } });
+  picks.forEach(p=>{ const key = idx[p.player_id]; p._k = key; if(key){ taken.add(key); if(p.picked_by===uid) mineK.push(key); } });
   const slot = dr && dr.draft_order && uid ? dr.draft_order[uid] : null, nxt = nextPicks(dr, picks.length, slot);
   const byK = Object.fromEntries(B.rows.map(r=>[r.k, r])), myRows = mineK.map(x=>byK[x]).filter(Boolean);
   // without a draft in progress, your current roster is what you're building on (e.g. a startup mock in an existing league)
@@ -3323,6 +3347,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
     ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${rosterRows.length>0} onOpen=${onOpen}
         eOf=${(()=>{ const ix = k==='redraft' ? 2 : (cfg.sf || cfg.qb>=2 ? 0 : 1), mx = B.rows.reduce((a,r)=>Math.max(a, (r.ecr&&r.ecr[ix])||0), 0); return r => (r.ecr && r.ecr[ix]) || Math.max(mx+1, r.rank); })()}
         score=${rosterRows.length ? (r=>r.v*fit(r)) : (r=>r.v)} after=${rosterRows.length ? (c=>{ const ros = [...rosterRows, c], f = fitOn(ros, lineup(ros, cfg, x=>x.v).tot); return r=>r.v*f(r); }) : null}/>` : null}
+    ${linked && dr.draft_order && picks.length ? html`<${DraftTeams} B=${B} dr=${dr} picks=${picks} users=${S0.L && S0.L.users} uid=${uid} cfg=${cfg} onOpen=${onOpen}/>` : null}
     <div class="toolbar"><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
       <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
     ${when==='pre' && k==='redraft' ? html`<${PreReview} rows=${B.rows} players=${players} cfg=${cfg} season=${M.season} onOpen=${onOpen}/>` : null}
