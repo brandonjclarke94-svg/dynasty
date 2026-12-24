@@ -3334,13 +3334,22 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
   // added ~20 points a season and ~5% more top-3 finishes in both 1QB and superflex: a backup WR got used (byes, injuries,
   // flex) far more than a backup QB or RB, which waivers replace about as well.
   const BENCH = {QB:0.25, RB:0.25, WR:0.85, TE:0.55};
-  // Dynasty (Dec 23 2026): the bench floors above were measured on one season's points, so in a dynasty draft they only discount
-  // the share of a player's value that is this season. The seasons after it (when today's bench player may start, or is traded)
-  // keep full value. Before, a young bench RB was cut to 25% of his whole dynasty value, so late rounds never suggested an RB.
-  const nowShare = r => { const y = r.st && r.st.yrs; if(B.redraft || !y || !y.length) return 1; const t = y.reduce((a,x)=>a+Math.max(0,x.yv),0); return t>0 ? Math.max(0,y[0].yv)/t : 1; };
-  const benchF = r => { const b = BENCH[r.pos]!=null ? BENCH[r.pos] : 0.55; return 1 - (1-b)*nowShare(r); };
-  const fitOn = (ros, b0) => r => { if(r.pos==='PK' || !(r.v>0)) return 1; const gain = lineup([...ros, r], cfg, x=>x.v).tot - b0, b = benchF(r); return b + (1-b)*Math.min(1, Math.max(0, gain)/r.v); };
-  const fit = fitOn(rosterRows, base0.tot);   // what he adds to your lineup, not just whether he'd start (a 3rd QB who'd bump a good one adds little)
+  // Dynasty, season by season (Dec 24 2026): a player's value is split over his seasons (his projected value each year), and
+  // each season counts in full only if he'd start for you that season, against your roster's players as they'll be then;
+  // otherwise that season gets the bench share above. So a 3rd QB behind two younger QBs counts as a backup every year, while
+  // a young RB who'd start once your veterans fade keeps those later seasons. (Dec 23 version kept every later season in full,
+  // which let a 31-year-old 3rd QB top the list.) Redraft is one season. Adding a player worth x in a season lifts that
+  // season's lineup by max(0, x - c), where c is what he'd push out (found once per position with a stand-in player).
+  const NYR = 6, benchF = r => BENCH[r.pos]!=null ? BENCH[r.pos] : 0.55;
+  const shares = r => { const y = r.st && r.st.yrs; if(B.redraft || !y || !y.length) return [1]; const t = y.reduce((a,x)=>a+Math.max(0,x.yv),0); if(!(t>0)) return [1];
+    const sh = y.slice(0, NYR).map(x=>Math.max(0,x.yv)/t); sh[sh.length-1] += Math.max(0, 1 - sh.reduce((a,x)=>a+x,0)); return sh; };
+  const shC = new Map(), shOf = r => { let x = shC.get(r); if(!x){ x = shares(r); shC.set(r, x); } return x; };
+  const fitOn = ros => { const ny = B.redraft ? 1 : NYR, cut = [];
+    for(let j=0;j<ny;j++){ const xv = p => p.__d ? 1e6 : p.v*(shOf(p)[j]||0), L = lineup(ros, cfg, xv).tot, cq = {};
+      POS.forEach(q=>{ const d = {pos:q, __d:true}; cq[q] = L - (lineup([...ros, d], cfg, xv).tot - 1e6); }); cut.push(cq); }
+    return r => { if(r.pos==='PK' || !(r.v>0)) return 1; const sh = shOf(r), b = benchF(r); let f = 0;
+      sh.forEach((w,j)=>{ const x = r.v*w, cq = cut[Math.min(j, cut.length-1)][r.pos]||0; f += w*(x>0 ? b + (1-b)*Math.min(1, Math.max(0, x - cq)/x) : b); }); return f; }; };
+  const fit = fitOn(rosterRows);   // what he adds to your lineup, season by season, not just whether he'd start
   const slots = {QB:(cfg.qb||1), RB:cfg.rb||2, WR:cfg.wr||3, TE:cfg.te||1}, have = {QB:0,RB:0,WR:0,TE:0}; [...base0.used].forEach(r=>{ if(have[r.pos]!=null) have[r.pos]++; });
   const need = POS.filter(p=>have[p] < slots[p] + (p==='QB' && (cfg.sf||cfg.qb>=2) ? 1 : 0));
   const nq = normName(q), linked = !!(dr && !dr.none);
@@ -3370,12 +3379,12 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
       </div></div>` : null}
     ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${true} onOpen=${onOpen}
         eOf=${(()=>{ const ix = k==='redraft' ? 2 : (cfg.sf || cfg.qb>=2 ? 0 : 1), mx = B.rows.reduce((a,r)=>Math.max(a, (r.ecr&&r.ecr[ix])||0), 0); return r => (r.ecr && r.ecr[ix]) || Math.max(mx+1, r.rank); })()}
-        scorer=${xs=>{ const ros = [...rosterRows, ...xs], f = xs.length ? fitOn(ros, lineup(ros, cfg, x=>x.v).tot) : fit; return r=>r.v*f(r); }}/>` : null}
+        scorer=${xs=>{ const ros = [...rosterRows, ...xs], f = xs.length ? fitOn(ros) : fit; return r=>r.v*f(r); }}/>` : null}
     ${linked && dr.draft_order && picks.length ? html`<${DraftTeams} B=${B} dr=${dr} picks=${picks} users=${S0.L && S0.L.users} uid=${uid} cfg=${cfg} onOpen=${onOpen}/>` : null}
     <div class="toolbar"><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
       <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
     ${when==='pre' && k==='redraft' ? html`<${PreReview} rows=${B.rows} players=${players} cfg=${cfg} season=${M.season} onOpen=${onOpen}/>` : null}
-    ${forYou ? html`<p class="note">Best for you: value × fit. Starters count in full. A bench player counts 85% at WR, 55% at TE and 25% at QB or RB: in simulated 2021-25 drafts, backup WRs got used far more, while waivers replace backup QBs and RBs about as well.${B.redraft ? '' : ' Dynasty: that cut applies only to this season\'s share of his value; later seasons, when he may start or be traded, count in full.'}</p>` : null}
+    ${forYou ? html`<p class="note">Best for you: value × fit. Starters count in full. A bench player counts 85% at WR, 55% at TE and 25% at QB or RB: in simulated 2021-25 drafts, backup WRs got used far more, while waivers replace backup QBs and RBs about as well.${B.redraft ? '' : ' Dynasty: worked out season by season: each of his seasons counts in full only if he\'d start for you that year.'}</p>` : null}
     <div class="panel" style=${{padding:0}}>${rows.map((r,i)=>{ const tb = tiers && (i===0 || tiers[r.k]!==tiers[rows[i-1].k]) && tiers[r.k]<99; const l = r.lines && r.lines[0];
       return html`${tb ? html`<div key=${'t'+r.k} class="eyebrow" style=${{padding:'8px 14px'}}>Tier ${tiers[r.k]}</div>` : null}
       <button key=${r.k} class="row" onClick=${()=>onOpen(r)}><span class="rk">${i+1}</span><span style=${{minWidth:0}}><div class="nm">${r.n}${taken.has(r.k) ? html` <span class="tag">drafted</span>` : null}${forYou && r._f < benchF(r) + 0.3*(1-benchF(r)) ? html` <span class="tag">bench for you</span>` : forYou && have[r.pos]===0 ? html` <span class="tag new">fills ${r.pos}</span>` : null}</div>
