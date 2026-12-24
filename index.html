@@ -822,6 +822,8 @@ button.row:hover .nm{color:var(--accent)}
 .tier .tr{color:var(--muted);font-weight:500;letter-spacing:.04em;text-transform:none}
 .tier .tc{margin-left:auto;order:3;color:var(--faint);font-weight:500;letter-spacing:.04em;text-transform:none}
 .tier::after{order:2}
+.pickcard .muted{color:var(--muted);font-size:.9em}
+.pickcard{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:8px}.pickcard .big{font-size:1.35em;font-weight:700;display:inline-flex;gap:6px;align-items:center;margin-top:2px}
 @media (min-width:760px){
   .thead,.tbl .row{grid-template-columns:46px minmax(0,1fr) 58px 48px 104px 172px 70px 84px}
   .row{padding:6px 14px;min-height:42px}
@@ -3179,26 +3181,34 @@ function PastDrafts({M, players, cfg, idx, lid, onOpen}){
 // Values are for your team whenever your picks are known (Dec 21 2026: before, only with "best for you" on, so a second
 // QB could be advised in a 1QB league): lineup gain plus the bench weights, and the next pick judged on the roster after this one.
 const CLOCK_SD = e => e<=24 ? [0.08,0.53] : e<=60 ? [-0.02,0.31] : e<=120 ? [0.02,0.21] : [-0.07,0.13];
-function clockSim(pool, score, eOf, g1, g2, nSim, after){
-  const P = pool.slice(0, 260), n = P.length, E = P.map(eOf), S = P.map(score);
-  const top = P.map((_,i)=>i).sort((a,b)=>S[b]-S[a]).slice(0, 10);
-  // with your roster known, the player at your next pick is valued for the roster after this one (take a QB now, and a second
-  // QB at the next pick counts only as a backup)
-  const res = top.map(i=>({i, at:0, last:0, sumNext:0, nIn:0, S2: after ? Float64Array.from(P, (r,j)=>j===i ? -1 : after(P[i])(r)) : null}));
+// Dec 24 2026: plans your next three picks, not two. In each simulated draft the other teams pick in their simulated order;
+// you take the candidate now, then at each later pick the best player left for your roster as it will be by then (scores
+// recomputed with the candidate, then with that next player, on the roster). The candidate is chosen on the three-pick total.
+// Also tracks, per position, how often the best tier still on the board is gone before your next pick (a tier cliff).
+function clockSim(pool, eOf, gaps, nSim, scorer){
+  const P = pool.slice(0, 260), n = P.length, E = P.map(eOf), g1 = gaps[0], g2 = gaps[1], g3 = gaps[2];
+  const cache = new Map(), sc = keys => { const id = keys.join('|'); let a = cache.get(id); if(!a){ const f = scorer(keys.map(x=>P[x])); a = Float64Array.from(P, r=>f(r)); keys.forEach(x=>a[x] = -1); cache.set(id, a); } return a; };
+  const S = sc([]), top = P.map((_,i)=>i).sort((a,b)=>S[b]-S[a]).slice(0, 10);
+  const res = top.map(i=>({i, at:0, last:0, sum2:0, sum3:0, nIn:0, n3:0, nx1:{}, nx2:{}}));
+  // tier cliffs: each position's best tier still available
+  const tiers = {}; POS.forEach(q=>{ const xs = P.map((r,j)=>j).filter(j=>P[j].pos===q && P[j].ptier!=null); if(!xs.length) return; const t0 = Math.min(...xs.map(j=>P[j].ptier));
+    const inT = xs.filter(j=>P[j].ptier===t0), nextT = xs.filter(j=>P[j].ptier>t0); tiers[q] = {t0, inT, nextBest: nextT.length ? Math.max(...nextT.map(j=>P[j].v)) : 0, gone:0}; });
   let seed = 20261221; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, gau = () => { let u = 0, v = 0; while(!u) u = rnd(); while(!v) v = rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); };
   const d = new Float64Array(n), ord = new Int32Array(n), pos = new Int32Array(n);
+  const bestFrom = (arr, st, skip) => { let b = -1, bi = -1, cnt = 0; for(let j=0;j<n;j++){ const x = ord[j]; if(skip.includes(x)) continue; if(cnt++ < st) continue; if(arr[x] > b){ b = arr[x]; bi = x; } } return [bi, Math.max(0,b)]; };
   for(let s=0; s<nSim; s++){
     for(let i=0;i<n;i++){ const [m, sd] = CLOCK_SD(E[i]); d[i] = E[i]*Math.exp(m + sd*gau()); ord[i] = i; }
     ord.sort((a,b)=>d[a]-d[b]); for(let j=0;j<n;j++) pos[ord[j]] = j;
-    // best score left after a given start position, skipping one player: top two from the end
-    const b1 = new Float64Array(n+1).fill(-1), b1i = new Int32Array(n+1).fill(-1), b2 = new Float64Array(n+1).fill(-1);
-    for(let j=n-1;j>=0;j--){ const x = S[ord[j]]; if(x > b1[j+1]){ b2[j] = b1[j+1]; b1[j] = x; b1i[j] = ord[j]; } else { b1[j] = b1[j+1]; b1i[j] = b1i[j+1]; b2[j] = Math.max(b2[j+1], x); } }
-    for(const R of res){ const pA = pos[R.i]; if(pA < g1) continue; R.at++;
-      if(pA >= g1 + g2 + 1) R.last++;                 // passes on him: others take g2 more (and you take someone else)
-      const st = pA <= g1 + g2 ? g1 + g2 + 1 : g1 + g2; // taking him now: the others' g2 picks, then what's left
-      let best; if(R.S2){ best = 0; for(let j=st;j<n;j++){ const x = R.S2[ord[j]]; if(x > best) best = x; } } else best = st >= n ? 0 : (b1i[st]===R.i ? b2[st] : b1[st]);
-      R.sumNext += Math.max(0, best); R.nIn++; } }
-  return res.map(R=>({r:P[R.i], score:S[R.i], at:R.at/nSim, last:R.last/nSim, ev:R.nIn ? S[R.i] + R.sumNext/R.nIn : null}));
+    Object.values(tiers).forEach(T=>{ if(!T.inT.some(x=>pos[x] >= g1 + g2 + 1)) T.gone++; });
+    for(const R of res){ if(pos[R.i] < g1) continue; R.at++;
+      if(pos[R.i] >= g1 + g2 + 1) R.last++;
+      // others take g1 before you and g2 after; skipping your own picks, your next pick sees the list from g1+g2 on
+      const [x1, v1] = bestFrom(sc([R.i]), g1 + g2, [R.i]); R.sum2 += S[R.i] + v1; R.nIn++;
+      if(x1 >= 0) R.nx1[x1] = (R.nx1[x1]||0) + 1;
+      if(g3 != null && x1 >= 0){ const [x2, v2] = bestFrom(sc([R.i, x1]), g1 + g2 + g3, [R.i, x1]); R.sum3 += S[R.i] + v1 + v2; R.n3++; if(x2 >= 0) R.nx2[x2] = (R.nx2[x2]||0) + 1; } } }
+  const likely = (m, k) => Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0, k).map(([x,c])=>({r:P[+x], p:c/nSim}));
+  return {rows: res.map(R=>({r:P[R.i], score:S[R.i], at:R.at/nSim, last:R.last/nSim, ev:R.nIn ? R.sum2/R.nIn : null, ev3:R.n3 ? R.sum3/R.n3 : null, next1:likely(R.nx1, 3).map(x=>({...x, p:x.p*nSim/Math.max(1,R.nIn)})), next2:likely(R.nx2, 3).map(x=>({...x, p:x.p*nSim/Math.max(1,R.n3)}))})),
+    cliffs: POS.filter(q=>tiers[q]).map(q=>({pos:q, ...tiers[q], inT:tiers[q].inT.map(j=>P[j]), gone:tiers[q].gone/nSim, fitTop: Math.max(...tiers[q].inT.map(j=>S[j]/Math.max(1e-9,P[j].v)))}))};
 }
 // ---------- Teams so far, mid-draft (Dec 22 2026) ----------
 // Each team's picks valued on the same board the draft page uses: starting lineup (best lineup from their picks, your league's
@@ -3224,18 +3234,27 @@ function DraftTeams({B, dr, picks, users, uid, cfg, onOpen}){
     <p class="note" style=${{marginTop:6}}>Values from this draft board (${B.redraft ? 'this season' : 'dynasty'}). Kickers and defenses aren't counted.</p></div>`;
 }
 
-function OnClock({B, taken, picks, nxt, eOf, score, after, forYou, onOpen}){
-  const g1 = Math.max(0, nxt[0].no - picks.length - 1), g2 = nxt[1] ? nxt[1].no - nxt[0].no - 1 : null;
-  const R = useMemo(()=>{ if(g2==null) return null; const pool = B.rows.filter(r=>!taken.has(r.k) && r.v>0 && r.pos!=='PK').sort((a,b)=>eOf(a)-eOf(b));
-    return clockSim(pool, score, eOf, g1, g2, 400, after).filter(x=>x.ev!=null).sort((a,b)=>b.ev-a.ev); }, [picks.length, g1, g2, forYou, B]);
-  if(!R || !R.length) return null;
-  const best = R[0], topV = [...R].sort((a,b)=>b.score-a.score)[0], pc = x => Math.round(100*x)+'%', lab = p => `${p.r}.${String(p.inR).padStart(2,'0')}`;
+function OnClock({B, taken, picks, nxt, eOf, scorer, forYou, onOpen}){
+  const g1 = Math.max(0, nxt[0].no - picks.length - 1), g2 = nxt[1] ? nxt[1].no - nxt[0].no - 1 : null, g3 = nxt[2] ? nxt[2].no - nxt[1].no - 1 : null;
+  const X = useMemo(()=>{ if(g2==null) return null; const pool = B.rows.filter(r=>!taken.has(r.k) && r.v>0 && r.pos!=='PK').sort((a,b)=>eOf(a)-eOf(b));
+    const o = clockSim(pool, eOf, [g1, g2, g3], 400, scorer); o.rows = o.rows.filter(x=>x.ev!=null).sort((a,b)=>(b.ev3!=null ? b.ev3 - a.ev3 : b.ev - a.ev)); return o; }, [picks.length, g1, g2, g3, forYou, B]);
+  if(!X || !X.rows.length) return null;
+  const R = X.rows, three = R[0].ev3 != null, best = R[0], topV = [...R].sort((a,b)=>b.score-a.score)[0], pc = x => Math.round(100*x)+'%', lab = p => `${p.r}.${String(p.inR).padStart(2,'0')}`;
+  const names = xs => xs.filter(x=>x.p>=0.1).slice(0,2).map(x=>html`<b>${x.r.n}</b> <span class="muted">${x.r.pos} ${pc(x.p)}</span>`), join = a => a.length===2 ? html`${a[0]} or ${a[1]}` : a[0] || 'best available';
+  const why = topV.r.k!==best.r.k ? `${topV.r.n} is worth a little more on his own, but he's back at ${lab(nxt[1])} ${pc(topV.last)} of the time${best.last<topV.last ? `, against ${pc(best.last)} for ${best.r.n}` : ''}; taking ${best.r.n} now adds up to more over your next ${three?'three':'two'} picks.`
+    : `Best value for your team here, and he's back to you at ${lab(nxt[1])} only ${pc(best.last)} of the time.`;
+  // tier cliffs worth a warning: a tier you'd start from, likely gone by your next pick, with a real drop after it
+  const cliffs = X.cliffs.filter(c=>c.gone>=0.6 && c.fitTop>=0.7 && c.inT.length && c.nextBest < 0.8*Math.max(...c.inT.map(r=>r.v)));
   return html`<div class="panel"><h2>${g1===0 ? 'You\'re on the clock' : `Your pick ${lab(nxt[0])} is ${g1} pick${g1===1?'':'s'} away`}</h2>
-    <p class="sub">Take <b>${best.r.n}</b>.${topV.r.k!==best.r.k ? ` ${topV.r.n} is worth a little more on his own, but he's there at ${lab(nxt[1])} ${pc(topV.last)} of the time${best.last<topV.last ? `, against ${pc(best.last)} for ${best.r.n}` : ''}: ${best.r.n} now and the best player left at ${lab(nxt[1])} adds up to more.` : ` He's the best value here, and he's back to you at ${lab(nxt[1])} only ${pc(best.last)} of the time.`}</p>
-    <div class="tblwrap" style=${{marginTop:8}}><table><thead><tr><th>Player</th><th>${forYou ? 'For you' : 'Value'}</th>${g1>0 ? html`<th>There at ${lab(nxt[0])}</th>` : null}<th>Lasts to ${lab(nxt[1])}</th><th>Both picks</th></tr></thead><tbody>
-      ${R.slice(0, 8).map((x,i)=>html`<tr key=${x.r.k} class="clk" onClick=${()=>onOpen(x.r)}><td class="nm"><${PosTag} p=${x.r.pos}/> ${x.r.n}${i===0 ? html` <span class="tag">take</span>` : null}</td><td class="mono">${fmtV(x.score)}</td>${g1>0 ? html`<td class="mono">${pc(x.at)}</td>` : null}<td class="mono">${pc(x.last)}</td><td class="mono">${fmtV(x.ev)}</td></tr>`)}
+    <div class="pickcard"><div class="eyebrow">Take</div><button class="lnk big" onClick=${()=>onOpen(best.r)}><${PosTag} p=${best.r.pos}/> ${best.r.n}</button>
+      <p class="sub" style=${{margin:'6px 0 0'}}>${why}</p>
+      ${three ? html`<p class="sub" style=${{margin:'6px 0 0'}}>Then at ${lab(nxt[1])}: ${join(names(best.next1))}. At ${lab(nxt[2])}: ${join(names(best.next2))}.</p>` : best.next1.length ? html`<p class="sub" style=${{margin:'6px 0 0'}}>Then at ${lab(nxt[1])}: ${join(names(best.next1))}.</p>` : null}
+      ${R.length>2 ? html`<p class="note" style=${{margin:'6px 0 0'}}>Backups: ${R.slice(1,3).map((x,i)=>html`${i?', ':''}<button class="lnk" onClick=${()=>onOpen(x.r)}>${x.r.n}</button> (${x.r.pos}${g1>0 ? ', there '+pc(x.at) : ''})`)}</p>` : null}</div>
+    ${cliffs.length ? html`<div class="warnt note" style=${{marginTop:8}}>${cliffs.map(c=>html`<div key=${c.pos}><b>${c.pos} tier ending:</b> ${c.inT.slice(0,3).map(r=>r.n).join(', ')}${c.inT.length>3?' …':''}: none left at ${lab(nxt[1])} ${pc(c.gone)} of the time. The next ${c.pos} tier tops out at ${fmtV(c.nextBest)}.</div>`)}</div>` : null}
+    <div class="tblwrap" style=${{marginTop:8}}><table><thead><tr><th>Player</th><th>${forYou ? 'For you' : 'Value'}</th>${g1>0 ? html`<th>There at ${lab(nxt[0])}</th>` : null}<th>Lasts to ${lab(nxt[1])}</th><th>${three ? 'Next 3 picks' : 'Both picks'}</th></tr></thead><tbody>
+      ${R.slice(0, 8).map((x,i)=>html`<tr key=${x.r.k} class="clk" onClick=${()=>onOpen(x.r)}><td class="nm"><${PosTag} p=${x.r.pos}/> ${x.r.n}${i===0 ? html` <span class="tag">take</span>` : null}</td><td class="mono">${fmtV(x.score)}</td>${g1>0 ? html`<td class="mono">${pc(x.at)}</td>` : null}<td class="mono">${pc(x.last)}</td><td class="mono">${fmtV(three ? x.ev3 : x.ev)}</td></tr>`)}
     </tbody></table></div>
-    <p class="note" style=${{marginTop:6}}>${g1} pick${g1===1?'':'s'} before yours, ${g2} between ${lab(nxt[0])} and ${lab(nxt[1])}. Simulated 400 times with how far real drafts stray from expert rank (measured on a 12-team 2026 draft); "Both picks" = his value + the best player likely left at ${lab(nxt[1])}. Other teams' needs aren't modelled.${forYou ? ' Values are for your roster: a player who would only sit on your bench counts for less.' : ''}</p></div>`;
+    <p class="note" style=${{marginTop:6}}>${g1} pick${g1===1?'':'s'} before yours, ${g2} between ${lab(nxt[0])} and ${lab(nxt[1])}${three ? `, ${g3} before ${lab(nxt[2])}` : ''}. Simulated 400 times with how far real drafts stray from expert rank (measured on a 12-team 2026 draft). "${three ? 'Next 3 picks' : 'Both picks'}" = his value + the best players likely left for your team at your next pick${three ? 's' : ''}. Other teams' needs aren't modelled.${forYou ? ' Values are for your roster: a player who would only sit on your bench counts for less.' : ''}</p></div>`;
 }
 
 function Draft({M, players, cfg, setCfg, D, onOpen, now}){
@@ -3349,9 +3368,9 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
         ${linked ? html`<${Seg} label="Drafted players" value=${hide?'hide':'show'} onChange=${v=>setHide(v==='hide')} opts=${[['hide','Hide drafted'],['show','Show all']]}/>` : null}
         ${(rosterRows.length || linked) ? html`<${Seg} label="Order" value=${sort} onChange=${setSort} opts=${[['board','Best available'],['you','Best for you']]}/>` : null}
       </div></div>` : null}
-    ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${rosterRows.length>0} onOpen=${onOpen}
+    ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${true} onOpen=${onOpen}
         eOf=${(()=>{ const ix = k==='redraft' ? 2 : (cfg.sf || cfg.qb>=2 ? 0 : 1), mx = B.rows.reduce((a,r)=>Math.max(a, (r.ecr&&r.ecr[ix])||0), 0); return r => (r.ecr && r.ecr[ix]) || Math.max(mx+1, r.rank); })()}
-        score=${rosterRows.length ? (r=>r.v*fit(r)) : (r=>r.v)} after=${rosterRows.length ? (c=>{ const ros = [...rosterRows, c], f = fitOn(ros, lineup(ros, cfg, x=>x.v).tot); return r=>r.v*f(r); }) : null}/>` : null}
+        scorer=${xs=>{ const ros = [...rosterRows, ...xs], f = xs.length ? fitOn(ros, lineup(ros, cfg, x=>x.v).tot) : fit; return r=>r.v*f(r); }}/>` : null}
     ${linked && dr.draft_order && picks.length ? html`<${DraftTeams} B=${B} dr=${dr} picks=${picks} users=${S0.L && S0.L.users} uid=${uid} cfg=${cfg} onOpen=${onOpen}/>` : null}
     <div class="toolbar"><div class="controls"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${[['ALL','All'],['QB','QB'],['RB','RB'],['WR','WR'],['TE','TE']]}/></div>
       <input class="search" type="search" placeholder="Search players" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
@@ -4021,21 +4040,30 @@ function pickShape(M){ const S = M.season, P = M.rows.filter(r=>r.dy===S && r.v>
   const sh = new Array(12).fill(0); P.forEach(r=>{ const t = r.st.yrs.reduce((a,y)=>a+y.yv,0)||1; r.st.yrs.slice(0,12).forEach((y,j)=>sh[j]+=y.yv/t); });
   const t = sh.reduce((a,x)=>a+x,0)||1; return sh.map(x=>x/t); }
 function bySeason(r, M, shape, n){ const out = new Array(n).fill(0);
-  if(r.pos==='PK'){ const off = Math.max(1, (r.yr||M.season+1) - M.season); for(let j=off;j<n;j++) out[j] += r.v*(shape[j-off]||0); return out; }
+  if(r.pos==='PK' && !r.startup){ const off = Math.max(1, (r.yr||M.season+1) - M.season); for(let j=off;j<n;j++) out[j] += r.v*(shape[j-off]||0); return out; }
   const ys = (r.st && r.st.yrs)||[], t = ys.reduce((a,y)=>a+y.yv,0); if(!t) return out; ys.slice(0,n).forEach((y,j)=>out[j] += r.v*y.yv/t); return out; }
 function Calc({M, sides, setSides, sideT, setSideT, teams, me, mv, onOpen}){
   const [q, setQ] = useState(['','']);
   const tById = teams ? Object.fromEntries(teams.map(t=>[t.rid, t])) : {};
   const sideTeam = i => teams ? tById[sideT[i]] || (i===0 ? teams[me] : null) : null;
   const leaguePicks = teams ? teams.flatMap(t=>t.picks) : [];
-  const byK = Object.fromEntries([...M.rows, ...(M.picks||[]), ...leaguePicks].map(r=>[r.k, r]));
+  // Startup draft picks (Dec 24 2026), e.g. an offer of 8.04 + 9.09 for a 2027 1st during a startup: each pick is worth the
+  // player usually taken there, i.e. the middle value of the 7 players around that spot in expert rank for your format
+  // (rank N in a 12-team draft: 8.04 = pick 88). Spread over seasons like those players.
+  const startup = useMemo(()=>{ if(M.redraft) return []; const cf = M.cfg, ix = cf.sf || cf.qb>=2 ? 0 : 1, nT = cf.teams||12, pad = x => String(x).padStart(2,'0');
+    const P = M.rows.filter(r=>r.pos!=='PK' && r.ecr && r.ecr[ix]).sort((a,b)=>a.ecr[ix]-b.ecr[ix]), out = [];
+    for(let rd=1; rd<=30; rd++) for(let sl=1; sl<=nT; sl++){ const no = (rd-1)*nT + sl;   // Sleeper's 8.04 = the 4th pick of round 8 if(no > P.length - 3) break;
+      const w = P.slice(Math.max(0, no-4), no+3).slice().sort((a,b)=>a.v-b.v), mid = w[w.length>>1];
+      out.push({k:`sp${rd}.${pad(sl)}`, n:`Startup ${rd}.${pad(sl)}`, pos:'PK', startup:true, no, v:mid.v, st:mid.st, near:P.slice(Math.max(0,no-2), no+1).map(r=>r.n)}); }
+    return out; }, [M]);
+  const byK = Object.fromEntries([...M.rows, ...(M.picks||[]), ...leaguePicks, ...startup].map(r=>[r.k, r]));
   const star = M.cfg.star, c = M.cfg;
   const tot = s => s.reduce((a,k)=>a + (byK[k] ? tradeVal(byK[k].v, star) : 0), 0);
   const T = sides.map(tot), E = T.map(t=>t>0 ? Math.pow(t, 1/star) : 0), mx = Math.max(E[0], E[1]), diff = mx ? Math.abs(E[0]-E[1])/mx : 0;
   const need = Math.pow(Math.abs(T[0]-T[1]), 1/star);
   const add = (i,k) => { const s = sides.map(x=>x.slice()); if(!s[i].includes(k) && !s[1-i].includes(k)) s[i].push(k); setSides(s); const qq=q.slice(); qq[i]=''; setQ(qq); };
   const rm = (i,k) => setSides(sides.map(x=>x.filter(y=>y!==k)));
-  const sugg = i => { const nq = normName(q[i]); if(nq.length<2) return []; const st = sideTeam(i), pool = st ? [...st.rows, ...st.picks] : [...M.rows, ...(M.picks||[])];
+  const sugg = i => { const nq = normName(q[i]); if(nq.length<2) return []; const st = sideTeam(i), pool = (st ? [...st.rows, ...st.picks] : [...M.rows, ...(M.picks||[])]).concat(/^(s|st|sta|star|start|startu|startup)/.test(nq) || /^\d+$/.test(nq) ? startup : []);
     return pool.filter(r=>normName(r.n).includes(nq) || (r.pos==='PK' && normName(r.n.replace(/^\d+ (Pick )?/,'')).startsWith(nq))).slice(0,8); };
   const items = sides.map(s=>s.map(k=>byK[k]).filter(Boolean)), any = items[0].length && items[1].length;
   // analysis
@@ -4068,7 +4096,7 @@ function Calc({M, sides, setSides, sideT, setSideT, teams, me, mv, onOpen}){
       if(a < b && a < need[q]) out.push(`${t.name} would be left with ${a} playable ${q}${a===1?'':'s'} (a ${c.sf||c.qb>=2?'superflex ':''}lineup with a backup needs ${need[q]}): ${q==='QB'?'get a QB back':'get one back at '+q}.`); }); });
     return out; })();
   const line = r => { const l = r.lines && r.lines[0], tr = r.d30;
-    return r.pos==='PK' ? 'Rookie pick' : [r.ageNow ? 'Age '+fmt(r.ageNow,1) : null, l && l.g ? fmt(l.ppg,1)+' PPG' : 'No games yet', 'Board '+r.pos+r.prank+(mv.rank(r) ? ' · '+mv.label+' '+r.pos+mv.rank(r) : '')+(mv.label==='Public' && r.ecrPos ? ' · Experts '+r.pos+r.ecrPos : ''), tr!=null && Math.abs(tr)>=1 ? (tr>0?'▲ ':'▼ ')+fmt(Math.abs(tr))+' in 30 days' : null, r.inj || null].filter(Boolean).join(' · '); };
+    return r.startup ? `Startup pick ${r.no}: usually ${r.near.join(', ')}` : r.pos==='PK' ? 'Rookie pick' : [r.ageNow ? 'Age '+fmt(r.ageNow,1) : null, l && l.g ? fmt(l.ppg,1)+' PPG' : 'No games yet', 'Board '+r.pos+r.prank+(mv.rank(r) ? ' · '+mv.label+' '+r.pos+mv.rank(r) : '')+(mv.label==='Public' && r.ecrPos ? ' · Experts '+r.pos+r.ecrPos : ''), tr!=null && Math.abs(tr)>=1 ? (tr>0?'▲ ':'▼ ')+fmt(Math.abs(tr))+' in 30 days' : null, r.inj || null].filter(Boolean).join(' · '); };
   const teamSel = i => teams ? html`<select class="sel tsel" aria-label=${'Side '+(i?'B':'A')+' team'} value=${sideT[i]!=null ? sideT[i] : (i===0 && teams[me] ? teams[me].rid : '')} onChange=${e=>{ const v = e.target.value; const st = sideT.slice(); st[i] = v==='' ? null : +v; setSideT(st); }}>
       <option value="">Any player</option>${teams.map(t=>html`<option key=${t.rid} value=${t.rid}>${t.name}</option>`)}</select>` : null;
   const quick = i => { const t = sideTeam(i); if(!t) return null; const have = new Set([...sides[0], ...sides[1]]); const pool = [...t.rows, ...t.picks].filter(r=>!have.has(r.k)).sort((a,b)=>b.v-a.v);
@@ -4079,7 +4107,7 @@ function Calc({M, sides, setSides, sideT, setSideT, teams, me, mv, onOpen}){
       <div style=${{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:8}}><h2>${teamsIn[i] ? teamsIn[i].name : 'Side '+(i?'B':'A')} <span class="sideword">${teamsIn[i] ? 'sends' : ''}</span></h2><span class="mono" style=${{fontWeight:600,fontSize:18}}>${fmt(E[i])}</span></div>
       ${teamSel(i)}
       ${items[i].map(r=>html`<div class="pick pk2" key=${r.k}><div style=${{minWidth:0}}><button class="lnk nmb" onClick=${()=>r.pos!=='PK' && onOpen(r)}>${r.pos==='PK' ? html`<span class="pos PK">PK</span>` : html`<${PosTag} p=${r.pos}/>`} ${r.n}</button><small>${line(r)}</small></div><span class="mono">${fmtV(r.v)} <button aria-label=${'Remove '+r.n} onClick=${()=>rm(i,r.k)}>×</button></span></div>`)}
-      <input id=${'tq'+i} class="search" type="search" placeholder="Add a player or pick (e.g. 2027 1st, 1.05)" value=${q[i]} onInput=${e=>{ const qq=q.slice(); qq[i]=e.target.value; setQ(qq); }}/>
+      <input id=${'tq'+i} class="search" type="search" placeholder="Add a player or pick (2027 1st, 1.05, startup 8.04)" value=${q[i]} onInput=${e=>{ const qq=q.slice(); qq[i]=e.target.value; setQ(qq); }}/>
       ${sugg(i).length ? html`<div class="sugg">${sugg(i).map(r=>html`<button key=${r.k} onClick=${()=>add(i,r.k)}><span>${r.pos==='PK' ? html`<span class="pos PK">PK</span>` : html`<${PosTag} p=${r.pos}/>`} ${r.n}</span><span class="mono">${fmtV(r.v)}</span></button>`)}</div>` : null}
       ${quick(i)}
     </div>`)}</div>
