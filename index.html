@@ -1708,11 +1708,12 @@ function TeamTag({t}){ const c = TEAMC[t]; if(!c) return html`<span class="tm fa
   return html`<span class="tm" style=${{background:c[0], color: cb>cw ? '#111' : '#fff', boxShadow:'inset 0 -2px 0 '+c[1]}}>${t}</span>`; }
 function PosTag({p, n}){ return html`<span class=${'pos '+p}>${p}${n!=null ? n : ''}</span>`; }
 
-function Row({r, top, onOpen, posView, mv, eg, star}){
+function Row({r, top, onOpen, posView, mv, eg, star, w}){
+  const dk = w===7 ? 'd7' : 'd30', dv = r[dk], rO = w===7 ? r.r7Overall : r.r30Overall;
   const mine = posView ? r.prank : r.rank, ex = posView ? r.ecrPos : r.ecrRank, d = ex ? ex - mine : null;
   const l = r.lines && r.lines[0], left = r.ovr ? ovrLeft(r.ovr, Date.now()) : 0;
-  const d30 = r.d30!=null && Math.abs(r.d30)>=0.5 ? r.d30 : null;
-  const tagged = !!(r.inj || left || r.rep || r.moved || (r.out && r.out.f) || r.st.rookie || r.adj || (mv && r.d30!=null) || (eg && r.eGap!=null) || r.pubFlag);
+  const d30 = dv!=null && Math.abs(dv)>=0.5 ? dv : null;
+  const tagged = !!(r.inj || left || r.rep || r.moved || (r.out && r.out.f) || r.st.rookie || r.adj || (mv && dv!=null) || (eg && r.eGap!=null) || r.pubFlag);
   return html`<button class=${'row'+(r.tier<=2 ? ' elite' : '')+(tagged ? '' : ' notags')} onClick=${()=>onOpen(r)}>
     <span class="rk">${r.rank}</span>
     <span style=${{minWidth:0}}>
@@ -1725,7 +1726,7 @@ function Row({r, top, onOpen, posView, mv, eg, star}){
         ${r.out && r.out.f ? html`<span class=${'tag '+(r.out.f>0?'up':'inj')} title=${r.out.note||''}>${r.out.f>0?'▲':'▼'} outlook</span>` : null}
         ${r.st.rookie ? html`<span class="tag rook">No games yet</span>` : null}
         ${r.adj ? html`<span class="tag adj">${r.adj>0?'+':''}${r.adj}%</span>` : null}
-        ${mv && r.d30!=null ? html`<span class="ecr">since wk ${mv}: <b class=${r.d30>=0?'up':'dn'}>${r.d30>=0?'+':''}${fmt(r.d30)}</b>${r.r30Overall && r.r30Overall!==r.rank ? ` · was #${r.r30Overall}` : ''}</span>` : null}
+        ${mv && dv!=null ? html`<span class="ecr">since wk ${mv}: <b class=${dv>=0?'up':'dn'}>${dv>=0?'+':''}${fmt(dv)}</b>${rO && rO!==r.rank ? ` · was #${rO}` : ''}</span>` : null}
         ${ex ? html`<span class="ecr mob" title=${'Expert consensus rank '+ex}>ECR ${ex}${d ? html` <b class=${d>0?'up':'dn'}>${d>0?'▲'+d:'▼'+(-d)}</b>` : null}</span>` : null}
         ${eg && r.eGap!=null ? html`<span class="ecr"><b class=${r.eGap>0?'up':'dn'}>${r.eGap>0?'+':''}${fmt(r.eGap)} value</b> vs ECR spot</span>` : null}
         ${r.pubFlag ? html`<span class=${'mkt '+r.pubFlag} title=${'Public market (FantasyCalc, real trades): '+r.pos+r.pubPos+'. The board has him '+(r.pubFlag==='above'?'well above':'well below')+' that.'}>Market ${r.pos}${r.pubPos}</span>` : null}</div>
@@ -1734,7 +1735,7 @@ function Row({r, top, onOpen, posView, mv, eg, star}){
     <span class="c">${fmt(r.ageNow,1)}</span>
     <span class="c ppgn">${l ? fmt(l.ppg,1) : '–'}</span>
     <span class="c ppgc" title="Points per game, last three seasons"><${Spark} vals=${(r.lines||[]).slice().reverse().map(x=>x ? x.ppg : null)}/><span>${l ? fmt(l.ppg,1) : '–'}</span></span>
-    <span class="val"><b>${fmtV(r.v)}</b><div class="bar"><i class=${r.pos} style=${{width: Math.max(2, 100*r.v/top)+'%'}}></i></div>${d30!=null ? html`<span class=${'d '+(d30>0?'up':'dn')}>${d30>0?'+':''}${fmt(d30)} 30d</span>` : null}</span>
+    <span class="val"><b>${fmtV(r.v)}</b><div class="bar"><i class=${r.pos} style=${{width: Math.max(2, 100*r.v/top)+'%'}}></i></div>${d30!=null ? html`<span class=${'d '+(d30>0?'up':'dn')}>${d30>0?'+':''}${fmt(d30)} ${w===7?'7d':'30d'}</span>` : null}</span>
     <span class="c">${d30==null ? '–' : html`<${Chg} x=${d30} text=${(d30>0?'+':'')+fmt(d30)}/>`}</span>
     <span class="c">${ex ? html`${ex} ${d ? html`<${Chg} x=${d} text=${d>0?'▲'+d:'▼'+(-d)}/>` : null}` : '–'}</span>
   </button>`;
@@ -1744,7 +1745,7 @@ const AGES = [['all','Any age'],['u24','24 & under'],['25-28','25–28'],['29+',
 function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine, pro, needPro, rh, colp}){
   const red = cfg.league==='redraft';
   const [pos, setPos] = useState(()=>lsGet('dvb.pos','ALL'));
-  const [sort, setSort] = useState('rank');
+  const [sort, setSort] = useState(()=>{ const x = lsGet('dvb.sortOnce'); if(x){ lsSet('dvb.sortOnce', ''); return x; } return 'rank'; });
   const [col, setCol] = useState({k:'rank', dir:1});
   const [team, setTeam] = useState('all'), [age, setAge] = useState('all');
   const [q, setQ] = useState('');
@@ -1761,7 +1762,7 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
   const ageOk = r => age==='all' || (age==='u24' ? r.ageNow<25 : age==='25-28' ? r.ageNow>=25 && r.ageNow<29 : r.ageNow>=29);
   let rows = M.rows.filter(r=>(pos==='ALL'||r.pos===pos||(isMine && mine.has(r.k))) && (!qq || normName(r.n).includes(qq)) && (team==='all' || r.team===team) && ageOk(r));
   const hasEcr = M.rows.some(r=>r.ecrRank);
-  const isEcr = sort==='above' || sort==='below', isMove = sort==='up' || sort==='down';
+  const isEcr = sort==='above' || sort==='below', isMove = sort==='up' || sort==='down' || sort==='up7' || sort==='down7', win = sort==='up7' || sort==='down7' || (sort==='rank' && col.k==='d7') ? 7 : 30, dK = win===7 ? 'd7' : 'd30', rK = win===7 ? 'r7Overall' : 'r30Overall', wW = win===7 ? M.w7 : M.w30, isUp = sort==='up' || sort==='up7';
   if(isEcr){   // biggest disagreements with the experts, measured in value: where the experts rank him, what is that spot worth on your board?
     const ladder = (posView ? M.rows.filter(r=>r.pos===pos) : M.rows).map(r=>r.v);
     rows.forEach(r=>{ const e = ecrR(r); r.eGap = e ? r.v - ladder[Math.min(ladder.length, e)-1] : null; });
@@ -1772,23 +1773,23 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
     rows = rows.filter(r=>r.pubGap!=null && (sort==='pabove' ? r.pubGap>0.5 : r.pubGap<-0.5));
     rows.sort((a,b)=> sort==='pabove' ? b.pubGap-a.pubGap : a.pubGap-b.pubGap); }
   if(isMove){  // value gained or lost over the last four weeks of games, among players in the top 300 now or then
-    rows = rows.filter(r=>r.d30!=null && (r.rank<=300 || (r.r30Overall||999)<=300) && (sort==='up' ? r.d30>0.5 : r.d30<-0.5));
-    rows.sort((a,b)=> sort==='up' ? b.d30-a.d30 : a.d30-b.d30);
+    rows = rows.filter(r=>r[dK]!=null && (r.rank<=300 || (r[rK]||999)<=300) && (isUp ? r[dK]>0.5 : r[dK]<-0.5));
+    rows.sort((a,b)=> isUp ? b[dK]-a[dK] : a[dK]-b[dK]);
   }
   // column sorting (My ranks view): value order is the board; other columns re-sort without tiers
   const colSorted = sort==='rank' && col.k!=='rank';
   if(colSorted){
-    const key = {age:r=>r.ageNow, ppg:r=>r.lines&&r.lines[0]?r.lines[0].ppg:-1, d30:r=>r.d30==null?-1e9:r.d30, ecr:r=>ecrR(r)||1e9, pos:r=>r.pos+String(r.prank).padStart(4,'0')}[col.k];
+    const key = {age:r=>r.ageNow, ppg:r=>r.lines&&r.lines[0]?r.lines[0].ppg:-1, d30:r=>r.d30==null?-1e9:r.d30, d7:r=>r.d7==null?-1e9:r.d7, ecr:r=>ecrR(r)||1e9, pos:r=>r.pos+String(r.prank).padStart(4,'0')}[col.k];
     rows = rows.slice().sort((a,b)=> (key(a)>key(b)?1:key(a)<key(b)?-1:0)*col.dir || a.rank-b.rank);
   }
   const top = M.rows[0].v, tierOf = r => posView ? r.ptier : r.tier;
   const shown = rows.slice(0, lim), groups = [];
-  if(sort!=='rank') groups.push({label: {above:'Worth more on your board than where the experts rank him', below:'Worth less on your board than where the experts rank him', up:`Risers since week ${M.w30}`, down:`Fallers since week ${M.w30}`}[sort], rows:shown});
-  else if(colSorted) groups.push({label:`Sorted by ${ {age:'age', ppg:'points per game', d30:'30-day change', ecr:'expert rank', pos:'position'}[col.k] }`, rows:shown});
+  if(sort!=='rank') groups.push({label: {above:'Worth more on your board than where the experts rank him', below:'Worth less on your board than where the experts rank him', up:`Risers since week ${M.w30}`, down:`Fallers since week ${M.w30}`, up7:`Risers since week ${M.w7}`, down7:`Fallers since week ${M.w7}`}[sort], rows:shown});
+  else if(colSorted) groups.push({label:`Sorted by ${ {age:'age', ppg:'points per game', d30:'30-day change', d7:'7-day change', ecr:'expert rank', pos:'position'}[col.k] }`, rows:shown});
   else shown.forEach(r=>{ const t = tierOf(r), g = groups[groups.length-1]; if(!g || g.t!==t) groups.push({t, rows:[r]}); else g.rows.push(r); });
   groups.forEach(g=>{ if(g.t==null) return; g.gold = g.t<=2; g.label = g.t===99 ? html`<span class="tn">Depth</span><span class="tc">${g.rows.length} players</span>` : html`<span class="tn">T${g.t}</span><span class="tr">Value ${fmt(g.rows[0].v)}–${fmt(g.rows[g.rows.length-1].v)}</span><span class="tc">${g.rows.length} player${g.rows.length>1?'s':''}</span>`; });
   const teams = [...new Set(M.rows.map(r=>r.team).filter(Boolean))].sort();
-  const H = (k, label, cls) => html`<button class=${(col.k===k && sort==='rank' ? 'on ' : '')+(cls||'')} onClick=${()=>{ setSort('rank'); setCol(col.k===k ? {k, dir:-col.dir} : {k, dir: k==='d30'||k==='ppg' ? -1 : 1}); }}>${label}${col.k===k && sort==='rank' && k!=='rank' ? (col.dir>0?' ↑':' ↓') : ''}</button>`;
+  const H = (k, label, cls) => html`<button class=${(col.k===k && sort==='rank' ? 'on ' : '')+(cls||'')} onClick=${()=>{ setSort('rank'); setCol(col.k===k ? {k, dir:-col.dir} : {k, dir: k==='d30'||k==='d7'||k==='ppg' ? -1 : 1}); }}>${label}${col.k===k && sort==='rank' && k!=='rank' ? (col.dir>0?' ↑':' ↓') : ''}</button>`;
   const nF = (sort!=='rank') + (team!=='all') + (age!=='all') + (!!q) + ((cfg.mode||'neutral')!=='neutral');
   return html`<div class="toolbar">
       <div class="controls tb1"><${Seg} label="Position" value=${pos} onChange=${setPos} opts=${posOpts}/>
@@ -1798,14 +1799,14 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
       <div class="controls">
         <${ProfilePick} cfg=${cfg} setCfg=${setCfg}/>
         <select class="sel" aria-label="View" value=${sort} onChange=${e=>{ setSort(e.target.value); setLim(150); }}>
-          ${[['rank','My ranks'], ...(M.w30?[['up','Risers · 30 days'],['down','Fallers · 30 days']]:[]), ...(hasEcr?[['above','Above consensus'],['below','Below consensus']]:[]), ...(M.rows.some(r=>r.pubPos)?[['pabove','Above public market'],['pbelow','Below public market']]:[])].map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}
+          ${[['rank','My ranks'], ...(M.w7?[['up7','Risers · 7 days'],['down7','Fallers · 7 days']]:[]), ...(M.w30?[['up','Risers · 30 days'],['down','Fallers · 30 days']]:[]), ...(hasEcr?[['above','Above consensus'],['below','Below consensus']]:[]), ...(M.rows.some(r=>r.pubPos)?[['pabove','Above public market'],['pbelow','Below public market']]:[])].map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}
         </select>
         <select class="sel" aria-label="Team" value=${team} onChange=${e=>setTeam(e.target.value)}><option value="all">All teams</option>${teams.map(t=>html`<option key=${t} value=${t}>${t}</option>`)}</select>
         <select class="sel" aria-label="Age" value=${age} onChange=${e=>setAge(e.target.value)}>${AGES.map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}</select>
         <input id="search" class="search" type="search" placeholder="Filter this list" value=${q} onInput=${e=>setQ(e.target.value)}/>
       </div></div>
     </div>
-    ${isMove ? html`<p class="note">Change against his position since week ${M.w30} (about 30 days). Injuries don't count as a drop.</p>` : null}
+    ${isMove ? html`<p class="note">Change against his position since week ${wW} (about ${win} days): what this season's games since then did to his value. Expert-rank and market moves aren't included, and injuries don't count as a drop.</p>` : null}
     ${red ? html`<p class="note">Redraft: points above a replacement starter for the rest of the season (${M.left} games left).${(M.cfg.sf||M.cfg.qb>=2) ? ' Expert ranks hidden: redraft consensus is 1QB only.' : ''}</p>` : null}
     ${!isMove && hasEcr && M.ecrAt ? html`<p class="note">ECR = FantasyPros expert rank (${M.redraft ? '1QB redraft' : (M.cfg.sf||M.cfg.qb>=2)?'superflex dynasty':'1QB dynasty'}, ${M.ecrAt}). ▲ = the board has him higher than the experts${posView?' at his position':''}.${isEcr ? ` Sorted by the value gap.` : ''}</p>` : null}
     ${isMine ? html`<div class="panel minesum">${mine.size ? html`<div class="tiles">
@@ -1816,8 +1817,8 @@ function Board({M, status, onOpen, cfg, setCfg, classes, canEdit, onClass, mine,
         <p class="note" style=${{marginTop:8}}>Open a player and tap ☆ to add or remove. Your list stays on this device.</p>`
       : html`<p class="sub"><b>No players yet.</b> Open any player and tap ☆ to track your roster here, with its total value.</p>`}</div>` : null}
     <div class="tbl">
-      <div class="thead">${H('rank','#','r')}<span>Player</span>${H('pos','Pos','r')}${H('age','Age','r')}${H('ppg','PPG','r')}<span>${H('rank','Value')}</span>${H('d30','30d','r')}${H('ecr','ECR','r')}</div>
-      ${groups.map((g,i)=>html`<div class="rowgrp" key=${'g'+i+'-'+(g.rows[0]?g.rows[0].k:'')}><div class=${'tier'+(g.gold?' gold':'')}>${g.label}</div>${g.rows.map(r=>html`<${Row} key=${r.k} r=${r} top=${top} onOpen=${onOpen} posView=${posView} mv=${isMove ? M.w30 : null} eg=${isEcr} star=${mine.has(r.k)}/>`)}</div>`)}
+      <div class="thead">${H('rank','#','r')}<span>Player</span>${H('pos','Pos','r')}${H('age','Age','r')}${H('ppg','PPG','r')}<span>${H('rank','Value')}</span>${M.w7 ? html`<button class=${'r'+(sort==='rank' && (col.k==='d30'||col.k==='d7') ? ' on' : '')} title="Tap to switch between 30-day and 7-day change" onClick=${()=>{ setSort('rank'); setCol(col.k==='d30' ? {k:'d7', dir:-1} : {k:'d30', dir:-1}); }}>${win===7?'7d':'30d'}${sort==='rank' && (col.k==='d30'||col.k==='d7') ? ' ↓' : ''}</button>` : H('d30','30d','r')}${H('ecr','ECR','r')}</div>
+      ${groups.map((g,i)=>html`<div class="rowgrp" key=${'g'+i+'-'+(g.rows[0]?g.rows[0].k:'')}><div class=${'tier'+(g.gold?' gold':'')}>${g.label}</div>${g.rows.map(r=>html`<${Row} key=${r.k} r=${r} top=${top} onOpen=${onOpen} posView=${posView} mv=${isMove ? wW : null} eg=${isEcr} star=${mine.has(r.k)} w=${win}/>`)}</div>`)}
       ${!rows.length ? html`<div class="empty"><b>No match</b><span>Nobody on the board matches those filters.</span></div>` : null}
       ${rows.length > lim ? html`<div class="more"><button class="btn" onClick=${()=>setLim(lim+150)}>Show ${Math.min(150, rows.length-lim)} more</button></div>` : null}
     </div>`;
@@ -1907,8 +1908,9 @@ function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
   const vTot = byPos.reduce((s,x)=>s+x.v,0) || 1;
   const tiers = []; R.forEach(r=>{ if(r.tier===99) return; const t = tiers[r.tier-1] || (tiers[r.tier-1] = {t:r.tier, n:0, hi:r.v, lo:r.v}); t.n++; t.lo = Math.min(t.lo, r.v); });
   const maxN = Math.max(...tiers.filter(Boolean).map(t=>t.n), 1);
-  const ups = R.filter(r=>r.d30!=null && r.rank<=250).sort((a,b)=>b.d30-a.d30).slice(0,5);
-  const downs = R.filter(r=>r.d30!=null && r.rank<=250).sort((a,b)=>a.d30-b.d30).slice(0,5);
+  const [mw, setMw] = useState(()=>lsGet('dvb.moverWin')||30), mW = mw===7 && M.w7 ? 7 : 30, mk = mW===7 ? 'd7' : 'd30';
+  const ups = R.filter(r=>r[mk]!=null && r.rank<=250 && r[mk]>0).sort((a,b)=>b[mk]-a[mk]).slice(0,5);
+  const downs = R.filter(r=>r[mk]!=null && r.rank<=250 && r[mk]<0).sort((a,b)=>a[mk]-b[mk]).slice(0,5);
   const lad = R.map(r=>r.v), gap = r => r.ecrRank ? r.v - lad[Math.min(lad.length, r.ecrRank)-1] : null;
   const above = R.filter(r=>gap(r)!=null).sort((a,b)=>gap(b)-gap(a)).slice(0,5), below = R.filter(r=>gap(r)!=null).sort((a,b)=>gap(a)-gap(b)).slice(0,5);
   const watch = R.filter(r=>(r.ovr && ovrLeft(r.ovr, Date.now())) || r.inj || (r.out && r.out.f) || r.moved).filter(r=>r.rank<=150).slice(0,8);
@@ -1921,7 +1923,7 @@ function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
     <div class="kpis">
       <div class="kpi"><span class="eyebrow">Top asset</span><b>${R[0].n.split(' ').slice(-1)[0]}</b><em>${R[0].pos} · ${fmtV(R[0].v)} value</em></div>
       <div class="kpi"><span class="eyebrow">Elite tiers</span><b>${R.filter(r=>r.tier<=2).length}</b><em>players in tiers 1–2</em></div>
-      <div class="kpi"><span class="eyebrow">Biggest riser</span><b>${ups[0] ? sign(ups[0].d30) : '–'}</b><em>${ups[0] ? ups[0].n : 'no 30-day data'}</em></div>
+      <div class="kpi"><span class="eyebrow">Biggest riser</span><b>${ups[0] ? sign(ups[0][mk]) : '–'}</b><em>${ups[0] ? ups[0].n+' · '+mW+' days' : 'no '+mW+'-day data'}</em></div>
       <div class="kpi"><span class="eyebrow">Injury watch</span><b>${R.filter(r=>r.rank<=150 && ((r.ovr && ovrLeft(r.ovr, now)) || r.inj)).length}</b><em>top-150 players hurt</em></div>
     </div>
     <div class="tools">${[
@@ -1939,9 +1941,10 @@ function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
         <div class="legend">${byPos.map(x=>html`<div key=${x.q}><span><i style=${{background:cols[x.q]}}></i>${x.q}</span><span class="mono">${x.n} · ${fmt(100*x.v/vTot)}%</span></div>`)}</div>
         <h3>Tiers</h3>
         <div class="ladder">${tiers.filter(Boolean).slice(0,10).map(t=>html`<div key=${t.t}><span class="lb">Tier ${t.t}</span><span class="tr"><i class=${t.t<=2?'g':''} style=${{width:(100*t.n/maxN)+'%'}}></i></span><span class="rg">${t.n} · ${fmt(t.hi)}–${fmt(t.lo)}</span></div>`)}</div></div>
-      ${ups.length ? html`<div class="panel s6"><h2>Movers · 30 days</h2><p class="sub">Value gained or lost against his position since week ${M.w30}.</p>
-        <div class="twocol"><div><div class="eyebrow up" style=${{marginTop:8}}>Rising</div><${Mini} rows=${ups} onOpen=${onOpen} right=${r=>html`<span class="up">${sign(r.d30)}</span>`}/></div>
-        <div><div class="eyebrow dn" style=${{marginTop:8}}>Falling</div><${Mini} rows=${downs} onOpen=${onOpen} right=${r=>html`<span class="dn">${sign(r.d30)}</span>`}/></div></div></div>` : null}
+      ${M.w30 || M.w7 ? html`<div class="panel s6"><h2>Movers · ${mW} days</h2>${M.w7 && M.w30 ? html`<div style=${{margin:'4px 0'}}><${Seg} label="Window" value=${mW} onChange=${v=>{ setMw(v); lsSet('dvb.moverWin', v); }} opts=${[[7,'7 days'],[30,'30 days']]}/></div>` : null}<p class="sub">Value gained or lost against his position since week ${mW===7 ? M.w7 : M.w30}, from this season's games.</p>
+        <div class="twocol"><div><div class="eyebrow up" style=${{marginTop:8}}>Rising</div>${ups.length ? html`<${Mini} rows=${ups} onOpen=${onOpen} right=${r=>html`<span class="up">${sign(r[mk])}</span>`}/>` : html`<p class="note">No one up</p>`}</div>
+        <div><div class="eyebrow dn" style=${{marginTop:8}}>Falling</div>${downs.length ? html`<${Mini} rows=${downs} onOpen=${onOpen} right=${r=>html`<span class="dn">${sign(r[mk])}</span>`}/>` : html`<p class="note">No one down</p>`}</div></div>
+        <p class="note" style=${{marginTop:6}}><button class="lnk" onClick=${()=>{ lsSet('dvb.sortOnce', mW===7 ? 'up7' : 'up'); go('players/rank'); }}>See all ${mW}-day risers and fallers</button></p></div>` : null}
       ${above.length ? html`<div class="panel s6"><h2>Vs the experts</h2><p class="sub">Biggest value gaps against FantasyPros consensus (${M.ecrAt}).</p>
         <div class="twocol"><div><div class="eyebrow up" style=${{marginTop:8}}>You're higher</div><${Mini} rows=${above} onOpen=${onOpen} right=${r=>html`<span class="up">${sign(gap(r))}</span>`}/></div>
         <div><div class="eyebrow dn" style=${{marginTop:8}}>You're lower</div><${Mini} rows=${below} onOpen=${onOpen} right=${r=>html`<span class="dn">${sign(gap(r))}</span>`}/></div></div></div>` : null}
@@ -2066,7 +2069,7 @@ function SheetHead({r, M, onClose, starred, onStar, sub, onCompare}){
       <div style=${{display:'flex',gap:6,flexShrink:0}}><button class=${'btn iconbtn'+(starred?' on':'')} onClick=${()=>onStar(r.k)} aria-pressed=${String(!!starred)} title=${starred?"Remove from My players":"Add to My players"}>${starred?'★':'☆'}</button>
       ${onCompare ? html`<button class="btn" onClick=${()=>onCompare(r.k)}>Compare</button>` : null}<button class="btn" onClick=${onClose} aria-label="Close">Close</button></div></div>
     <div class="tiles sheettiles">
-      <div class="hero"><span>Value</span><b>${fmt(r.v)}</b><em>${sub}${r.d30!=null && Math.abs(r.d30)>=0.5 ? html` · <span class=${r.d30>0?"up":"dn"}>${r.d30>0?"+":""}${fmt(r.d30)} in 30 days</span>` : null}</em></div>
+      <div class="hero"><span>Value</span><b>${fmt(r.v)}</b><em>${sub}${r.d7!=null && Math.abs(r.d7)>=0.5 ? html` · <span class=${r.d7>0?"up":"dn"}>${r.d7>0?"+":""}${fmt(r.d7)} in 7 days</span>` : null}${r.d30!=null && Math.abs(r.d30)>=0.5 ? html` · <span class=${r.d30>0?"up":"dn"}>${r.d30>0?"+":""}${fmt(r.d30)} in 30 days</span>` : null}</em></div>
       <div><span>Rank</span><b>#${r.rank}</b><em>${r.pos}${r.prank}</em></div>
       <div><span>Age</span><b>${fmt(r.ageNow,1)}</b><em>${r.dy ? r.dy+' class' : ''}</em></div>
       <div><span>This season</span><b>${l ? fmt(l.ppg,1) : '–'}</b><em>${l ? l.gn+' games, ppg' : 'no games'}</em></div>
@@ -4569,6 +4572,20 @@ function App(){
       const lad = {}; POS.forEach(q=>lad[q] = m.rows.filter(r=>r.pos===q).map(r=>r.v));
       m.rows.forEach(r=>{ const o = by[r.k]; if(o){ const L = lad[r.pos]; r.d30 = r.v - (L[Math.min(L.length, o.prank)-1] || 0); r.r30Overall = o.rank; r.p30 = o.prank; } else if(r.s30!==undefined) r.d30 = r.v; });
       m.w30 = w30;
+    }
+    // 7-day trend (Dec 25 2026): the same replay one week back. This season's line is rebuilt from his weekly lines through
+    // the last week finished before the latest one (summing weekly lines reproduces the 30-day line exactly), everyone 7 days
+    // younger. Off-season (no games in the last week) there's no 7-day move to show.
+    const wkD = D.meta && D.meta.wk, gm = D.meta && D.meta.games, over = wkD>=18 && gm && gm.w===wkD && gm.done>=gm.total, w7 = wkD>=2 && !over ? wkD-1 : null;
+    if(w7 && !m.redraft){
+      const S = String(m.season), then = now - 7*864e5;
+      const past = players.map(p=>{ if(!p.s || !p.s[S]) return p; let a = null; Object.entries(p.wk||{}).forEach(([w,v])=>{ if(+w<=w7 && Array.isArray(v)){ if(!a) a = new Array(17).fill(0); for(let i=0;i<17;i++) a[i] += +v[i]||0; } });
+        const s2 = {...p.s}; if(a) s2[S] = a; else delete s2[S]; return {...p, s:s2}; });
+      const m7 = rankAll(past, {...cfg, __class:cls, __left: m.left, __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __mktC:m.mktC||null, __noBase:1}, then, adj), by = {};
+      m7.rows.forEach(r=>by[r.k]=r);
+      const lad = {}; POS.forEach(q=>lad[q] = m.rows.filter(r=>r.pos===q).map(r=>r.v));
+      m.rows.forEach(r=>{ const o = by[r.k]; if(o){ const L = lad[r.pos]; r.d7 = r.v - (L[Math.min(L.length, o.prank)-1] || 0); r.r7Overall = o.rank; r.p7 = o.prank; } });
+      m.w7 = w7;
     }
     return m;
   }, [players, JSON.stringify(cfg), D.adj, D.meta, D.classes, D.comps, D.fc, D.slmap, D.dc, kver]);
