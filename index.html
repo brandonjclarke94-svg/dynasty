@@ -2473,6 +2473,17 @@ function lineup(rows, c, val){ const s = rows.filter(r=>r.pos!=='PK').slice().so
   if(c.bb) s.forEach(r=>{ if(!used.has(r)){ const v = Math.max(0, val(r)); tot += BB_BENCH*v; } });
   return {tot, by, used}; }
 // teams of a loaded league: rosters on this board's values, plus draft picks (own picks unless traded; next year's slot guessed from the standings)
+// Startup draft pick values: each pick is worth the player usually taken there (middle value of the 7 players around that
+// overall spot in expert rank for the format). Shared by the trade calculator and league teams' startup picks.
+function startupValues(M, nT){ if(M.redraft) return []; const cf = M.cfg, ix = cf.sf || cf.qb>=2 ? 0 : 1, pad = x => String(x).padStart(2,'0');
+  const P = M.rows.filter(r=>r.pos!=='PK' && r.ecr && r.ecr[ix]).sort((a,b)=>a.ecr[ix]-b.ecr[ix]), out = [];
+  for(let rd=1; rd<=40; rd++) for(let sl=1; sl<=nT; sl++){ const no = (rd-1)*nT + sl; if(no > P.length - 3) break;   // Sleeper's 8.04 = the 4th pick of round 8
+    const w = P.slice(Math.max(0, no-4), no+3).slice().sort((a,b)=>a.v-b.v), mid = w[w.length>>1];
+    out.push({k:`sp${rd}.${pad(sl)}`, n:`Startup ${rd}.${pad(sl)}`, pos:'PK', startup:true, no, rd, v:mid.v, st:mid.st, near:P.slice(Math.max(0,no-2), no+1).map(r=>r.n)}); }
+  return out; }
+// Pick-in-round for a draft slot: linear drafts keep the slot every round; snake drafts flip on even rounds, and a third-round
+// reversal (Sleeper's reversal_round) flips the pattern from that round on.
+function pickInRound(d, r, slot, nT){ if(d.type!=='snake') return slot; const rev = d.settings && d.settings.reversal_round; let flip = (r % 2 === 0); if(rev && r >= rev) flip = !flip; return flip ? nT + 1 - slot : slot; }
 function leagueTeams(L, M, idx, now){
   const byK = Object.fromEntries(M.rows.map(r=>[r.k, r])), users = Object.fromEntries((L.users||[]).map(u=>[u.user_id, u]));
   const teams = (L.rosters||[]).map(ro=>{ const u = users[ro.owner_id]||{}, ids = [...new Set([...(ro.players||[]), ...(ro.taxi||[]), ...(ro.reserve||[])])];
@@ -2484,13 +2495,21 @@ function leagueTeams(L, M, idx, now){
   const P = M.picks||[]; if(!P.length || !teams.length) return teams;
   const Y = nextDraftYear(now), R = Math.min(PICK_ROUNDS, (L.league.settings&&L.league.settings.draft_rounds)||PICK_ROUNDS), byR = Object.fromEntries(teams.map(t=>[t.rid, t]));
   const played = teams.some(t=>t.w+t.l>0), order = played ? teams.slice().sort((a,b)=>(a.w-b.w) || (a.pf-b.pf)).map(t=>t.rid) : [];
+  const rd0 = (L.drafts||[]).find(d=>d.rookie && d.season===Y);   // the league's own rookie-draft order, once it's set
   const own = {}; for(let y=Y; y<Y+3; y++) for(let r=1; r<=R; r++) teams.forEach(t=>own[`${y}-${r}-${t.rid}`] = t.rid);
   (L.traded||[]).forEach(t=>{ const k = `${t.season}-${t.round}-${t.roster_id}`; if(k in own) own[k] = t.owner_id; });
   const pv = Object.fromEntries(P.map(p=>[p.k, p])), pad = x => String(x).padStart(2,'0'), ord = ['1st','2nd','3rd','4th'];
-  Object.entries(own).forEach(([k, holder])=>{ const [y, r, orig] = k.split('-').map(Number), slot = y===Y && order.length ? order.indexOf(orig)+1 : 0;
+  Object.entries(own).forEach(([k, holder])=>{ const [y, r, orig] = k.split('-').map(Number), exact = y===Y && rd0 && rd0.slots[orig] ? pickInRound(rd0, r, rd0.slots[orig], rd0.nT) : 0, slot = exact || (y===Y && order.length ? order.indexOf(orig)+1 : 0);
     const base = slot && pv[`pk${y}-${r}.${pad(slot)}`] ? pv[`pk${y}-${r}.${pad(slot)}`] : pv[`pk${y}-${r}`]; if(!base || !byR[holder]) return;
     const from = orig!==holder && byR[orig] ? byR[orig].name : null;
-    byR[holder].picks.push({...base, k:`${base.k}@${orig}`, n:`${y} ${ord[r-1]}${slot ? ` (${r}.${pad(slot)} by record)` : ''}${from ? ' from '+from : ''}`, orig}); });
+    byR[holder].picks.push({...base, k:`${base.k}@${orig}`, n:`${y} ${ord[r-1]}${slot ? ` (${r}.${pad(slot)}${exact ? '' : ' by record'})` : ''}${from ? ' from '+from : ''}`, orig}); });
+  // a startup draft that's set up or under way: each team's remaining picks at their exact spots, valued as the player usually
+  // taken there; traded startup picks follow their new owner
+  (L.drafts||[]).filter(d=>!d.rookie).forEach(d=>{ const sv = startupValues(M, d.nT), byNo = Object.fromEntries(sv.map(x=>[x.no, x])), R2 = d.settings.rounds || 0;
+    const tr = {}; (d.tp||[]).forEach(t=>{ tr[`${t.round}-${t.roster_id}`] = t.owner_id; });
+    for(let r=1; r<=R2; r++) Object.entries(d.slots).forEach(([rid, sl])=>{ const pir = pickInRound(d, r, sl, d.nT), no = (r-1)*d.nT + pir; if(no <= d.made) return;
+      const holder = tr[`${r}-${rid}`] || +rid, base = byNo[no]; if(!base || !byR[holder]) return; const from = +rid!==+holder && byR[rid] ? byR[rid].name : null;
+      byR[holder].picks.push({...base, k:`${base.k}@d${d.id}`, n:`Startup ${r}.${pad(pir)}${from ? ' from '+from : ''}`, orig:+rid, yr:d.season}); }); });
   teams.forEach(t=>t.picks.sort((a,b)=>b.v-a.v));
   return teams; }
 // every team's direction, the Team report's rule: this season (record and points for, weighted up as the season goes, plus
@@ -2650,6 +2669,18 @@ function useSleeper(){
   const loadLeague = async lid => { setBusy(true); setErr(null);
     try{ const [league, rosters, users, traded] = await Promise.all([slp('league/'+lid), slp('league/'+lid+'/rosters'), slp('league/'+lid+'/users'), slp('league/'+lid+'/traded_picks').catch(()=>[])]);
       setL({league, rosters, users, traded, at:Date.now()});
+      // the league's draft that hasn't finished (Dec 27 2026): its order gives exact slots (1.09) instead of "by record", and a
+      // startup's slots, traded startup picks and picks already made give each team its remaining startup picks
+      (async()=>{ const ds = (await slp('league/'+lid+'/drafts').catch(()=>[])) || [], up = ds.filter(d=>d && d.status!=='complete' && d.type!=='auction');
+        const out = [];
+        for(const d0 of up){ const d = (await slp('draft/'+d0.draft_id).catch(()=>null)) || d0, st = d.settings||{}, nT = st.teams || (rosters||[]).length;
+          let slots = {}; Object.entries(d.slot_to_roster_id||{}).forEach(([sl, rid])=>{ if(rid!=null) slots[rid] = +sl; });
+          if(!Object.keys(slots).length && d.draft_order) (rosters||[]).forEach(ro=>{ const sl = d.draft_order[ro.owner_id]; if(sl) slots[ro.roster_id] = sl; });
+          if(!Object.keys(slots).length) continue;
+          const nm = ((d.metadata&&d.metadata.name)||'').toLowerCase(), rookie = st.player_type===1 || /rookie/.test(nm) || (st.rounds && st.rounds<=6);
+          const tp = rookie ? [] : ((await slp('draft/'+d.draft_id+'/traded_picks').catch(()=>[])) || []), made = rookie ? 0 : (((await slp('draft/'+d.draft_id+'/picks').catch(()=>[])) || []).length);
+          out.push({id:d.draft_id, season:+(d.season||league.season), type:d.type, settings:st, nT, slots, rookie, tp, made}); }
+        if(out.length) setL(o=>o && o.league.league_id===lid ? {...o, drafts:out} : o); })().catch(()=>{});
       if(league.settings && league.settings.type===1) loadKeep(league).catch(()=>{});
       // the league's own trades: every week of this season and the one before (its previous league id), in the background
       // manager history (Dec 12 2026): up to 4 seasons back - every trade, waiver/free-agent adds per team, and rookie drafts
@@ -4129,12 +4160,7 @@ function Calc({M, sides, setSides, sideT, setSideT, teams, me, mv, onOpen}){
   // Startup draft picks (Dec 24 2026), e.g. an offer of 8.04 + 9.09 for a 2027 1st during a startup: each pick is worth the
   // player usually taken there, i.e. the middle value of the 7 players around that spot in expert rank for your format
   // (rank N in a 12-team draft: 8.04 = pick 88). Spread over seasons like those players.
-  const startup = useMemo(()=>{ if(M.redraft) return []; const cf = M.cfg, ix = cf.sf || cf.qb>=2 ? 0 : 1, nT = cf.teams||12, pad = x => String(x).padStart(2,'0');
-    const P = M.rows.filter(r=>r.pos!=='PK' && r.ecr && r.ecr[ix]).sort((a,b)=>a.ecr[ix]-b.ecr[ix]), out = [];
-    for(let rd=1; rd<=30; rd++) for(let sl=1; sl<=nT; sl++){ const no = (rd-1)*nT + sl; if(no > P.length - 3) break;   // Sleeper's 8.04 = the 4th pick of round 8
-      const w = P.slice(Math.max(0, no-4), no+3).slice().sort((a,b)=>a.v-b.v), mid = w[w.length>>1];
-      out.push({k:`sp${rd}.${pad(sl)}`, n:`Startup ${rd}.${pad(sl)}`, pos:'PK', startup:true, no, v:mid.v, st:mid.st, near:P.slice(Math.max(0,no-2), no+1).map(r=>r.n)}); }
-    return out; }, [M]);
+  const startup = useMemo(()=>startupValues(M, M.cfg.teams||12), [M]);
   const byK = Object.fromEntries([...M.rows, ...(M.picks||[]), ...leaguePicks, ...startup].map(r=>[r.k, r]));
   const star = M.cfg.star, c = M.cfg;
   const tot = s => s.reduce((a,k)=>a + (byK[k] ? tradeVal(byK[k].v, star) : 0), 0);
