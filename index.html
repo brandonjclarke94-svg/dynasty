@@ -2672,7 +2672,11 @@ function useSleeper(){
     catch(e){ setErr(e.code||'http'); return null; } finally{ setBusy(false); } };
   const findUser = async (name, season) => { setBusy(true); setErr(null);
     try{ const u = await slp('user/'+encodeURIComponent(name.trim())); if(!u || !u.user_id){ setErr('nouser'); return; }
-      let ls = await slp(`user/${u.user_id}/leagues/nfl/${season}`); if(!ls || !ls.length) ls = await slp(`user/${u.user_id}/leagues/nfl/${season-1}`);
+      // this season and next (Dec 26 2026: a league created now for next season, e.g. a pre-draft 2027 startup, lives under next
+      // season on Sleeper and was missed), last season only if neither has any; newest season first, no repeats
+      const got = await Promise.all([season+1, season].map(y=>slp(`user/${u.user_id}/leagues/nfl/${y}`).catch(()=>[])));
+      let ls = [].concat(...got.map(x=>x||[])); if(!ls.length) ls = (await slp(`user/${u.user_id}/leagues/nfl/${season-1}`).catch(()=>[])) || [];
+      const seen = new Set(); ls = ls.filter(x=>x && !seen.has(x.league_id) && seen.add(x.league_id));
       setLeagues(ls||[]); save({u:u.display_name||name.trim(), uid:u.user_id}); }
     catch(e){ setErr(e.code==='notfound' ? 'nouser' : e.code||'http'); } finally{ setBusy(false); } };
   useEffect(()=>{ if(conn && conn.lid && !L) loadLeague(conn.lid); }, []);
@@ -2705,7 +2709,7 @@ function SleeperPanel({S, M, cfg, setCfg, hasFd, teams, me, setMe}){
       <input class="search" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Sleeper username" aria-label="Sleeper username" value=${name} onInput=${e=>setName(e.target.value)}/>
       <button class="btn primary" type="submit" disabled=${S.busy || !name.trim()}>${S.busy ? 'Looking…' : 'Find leagues'}</button></form>
     ${errTxt ? html`<p class="note warnt">${errTxt}</p>` : null}
-    ${S.leagues ? (S.leagues.length ? html`<div class="lglist">${S.leagues.map(l=>html`<button key=${l.league_id} class="lgbtn" onClick=${()=>pickLeague(l)} disabled=${S.busy}><b>${l.name}</b><span>${lgSummary(l)}</span></button>`)}</div>`
+    ${S.leagues ? (S.leagues.length ? html`<div class="lglist">${S.leagues.map(l=>html`<button key=${l.league_id} class="lgbtn" onClick=${()=>pickLeague(l)} disabled=${S.busy}><b>${l.name}</b><span>${lgSummary(l)}${l.season && +l.season!==season ? ' · '+l.season+' season' : ''}${{pre_draft:' · pre-draft', drafting:' · drafting now'}[l.status]||''}</span></button>`)}</div>`
       : html`<p class="note">No NFL leagues for ${S.conn && S.conn.u} this season or last.</p>`) : null}</div>`;
 }
 
