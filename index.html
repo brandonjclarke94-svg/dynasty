@@ -2728,7 +2728,7 @@ function useSleeper(){
   return {conn, save, leagues, setLeagues, L, setL, err, busy, loadLeague, findUser};
 }
 
-function SleeperPanel({S, M, cfg, setCfg, hasFd, teams, me, setMe}){
+function SleeperPanel({S, M, cfg, setCfg, hasFd, teams, me, setMe, nowV}){
   const [name, setName] = useState(S.conn ? S.conn.u : '');
   const season = M ? M.season : new Date().getFullYear();
   const pickLeague = async lg => { const r = await S.loadLeague(lg.league_id); if(!r) return;
@@ -2739,13 +2739,16 @@ function SleeperPanel({S, M, cfg, setCfg, hasFd, teams, me, setMe}){
     nouser:'No Sleeper user by that name. Check the spelling (it is your username, not your team name).', notfound:'Sleeper could not find that league.', http:'Sleeper did not answer. Try again in a minute.'}[S.err];
   const lg = S.L && S.L.league, T = teams && me>=0 ? teams[me] : null;
   // connected: one compact header shared by every trade tool (league, your team, your direction), so the tools sit right under it
-  if(lg){ const n = (teams||[]).length, ord = (teams||[]).map((t,i)=>({i, p:(t.w+0.5*t.t)/Math.max(1,t.w+t.l+t.t), pf:t.pf})).sort((a,b)=>(b.p-a.p)||(b.pf-a.pf)).map(x=>x.i), r = ord.indexOf(me), th = Math.ceil(n/3);
-    const played = (teams||[]).some(t=>t.w+t.l+t.t>0 || t.rows.length), sug = played && n && r>=0 ? (r < th ? 'win' : r >= n-th ? 'rebuild' : 'neutral') : null, lab = {win:'Win now', neutral:'Neutral', rebuild:'Rebuild'};
+  if(lg){ const n = (teams||[]).length, lab = {win:'Win now', neutral:'Neutral', rebuild:'Rebuild'};
+    // the same read as the Team report (Dec 27 2026: this was the standings alone, so at 0-0 it said "5th of 12: Neutral fits"
+    // while the report, which also weighs the rosters, said Contender: Win now)
+    let rd = null; try{ if(teams && n && me>=0 && M && !M.redraft){ const N = nowV ? (r => r.pos==='PK' ? 0 : Math.max(0, nowV[r.k]||0)) : (r => r.v), TD = teamDirs(teams, cfg, N); if(!TD.empty) rd = TD.dir[me]; } }catch(e){}
+    const sug = rd ? ({contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'})[rd] : null;
     return html`<div class="panel slp"><div class="slphead"><div style=${{minWidth:0}}><h2 style=${{margin:0}}>${lg.name}</h2><span class="eyebrow">${lgSummary(lg)}</span></div>
       <div class="slpbtns"><button class="btn" aria-label="Refresh league" onClick=${()=>S.loadLeague(lg.league_id)} disabled=${S.busy}>${S.busy?'…':'Refresh'}</button><button class="btn" onClick=${()=>{ S.setL(null); S.save({u:S.conn.u, uid:S.conn.uid}); S.findUser(S.conn.u, season); }}>Change</button></div></div>
     <div style=${{marginTop:8}}><select id="slpteam" aria-label="Your team" class="sel" value=${me} onChange=${e=>setMe(+e.target.value)}>${(teams||[]).map((t,i)=>html`<option key=${t.rid} value=${i}>${t.name}${t.user && t.user!==t.name ? ' ('+t.user+')' : ''} · ${t.w}-${t.l}${t.t?'-'+t.t:''}</option>`)}</select></div>
     ${cfg.league==='redraft' ? null : html`<div class="slpdir"><${Seg} label="Team direction" value=${cfg.mode||'neutral'} onChange=${v=>setCfg({...cfg, mode:v})} opts=${[['win','Win now'],['neutral','Neutral'],['rebuild','Rebuild']]}/>
-      ${sug ? html`<span class="note">${ordn(r+1)} of ${n}: ${sug===(cfg.mode||'neutral') ? html`<b>${lab[sug]}</b> fits` : html`<button class="lnk" onClick=${()=>setCfg({...cfg, mode:sug})}>${lab[sug]}</button> fits`}</span>` : null}</div>`}
+      ${sug ? html`<span class="note">Team report: ${RPT_LAB[rd]}. ${sug===(cfg.mode||'neutral') ? html`<b>${lab[sug]}</b> fits` : html`<button class="lnk" onClick=${()=>setCfg({...cfg, mode:sug})}>${lab[sug]}</button> fits`}</span>` : null}</div>`}
     ${S.conn && S.conn.prev ? html`<p class="note" style=${{marginTop:6}}>Using this league's lineup and scoring. <button class="lnk" onClick=${()=>{ setCfg(S.conn.prev); S.save({...S.conn, prev:null}); }}>Undo</button></p>` : null}
     ${errTxt ? html`<p class="note warnt">${errTxt}</p>` : null}</div>`; }
   return html`<div class="panel slp"><span class="eyebrow">Sleeper</span><h2 style=${{margin:'2px 0 4px'}}>Connect your league</h2>
@@ -4088,7 +4091,7 @@ function Trade({M, cfg, setCfg, players, slmap, fc, H, needH, hasFd, onOpen, onS
   const connected = !!teams;
   const view = !connected && tab!=='calc' ? 'calc' : tab;
   const loadTrade = (give, get, ti) => { setSides([give, get]); setSideT([teams[me].rid, teams[ti].rid]); go('calc'); window.scrollTo(0,0); };
-  return html`<${SleeperPanel} S=${S} M=${M} cfg=${cfg} setCfg=${setCfg} hasFd=${hasFd} teams=${teams} me=${me} setMe=${setMe}/>
+  return html`<${SleeperPanel} S=${S} M=${M} cfg=${cfg} setCfg=${setCfg} hasFd=${hasFd} teams=${teams} me=${me} setMe=${setMe} nowV=${nowV}/>
     ${connected ? html`<div class="subtabs"><${Seg} label="Trade tools" value=${view} onChange=${go} opts=${[['report','Report'],...(M.keeper ? [['keep','Keepers']] : []),['find','Trades'],['fa','Waivers'],['calc','Calculator'],['mgr','Managers'],['league','League']]}/></div>` : null}
     ${view==='report' ? html`<${Report} prof=${prof} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} nowV=${nowV} lg=${lg} L=${S.L} onOpen=${onOpen} go=${go}/>`
       : view==='find' ? html`<${Finder} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} onLoad=${loadTrade} nowV=${nowV} lg=${lg} L=${S.L}/>`
