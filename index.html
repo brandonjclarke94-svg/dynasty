@@ -359,6 +359,7 @@ table.cmp tr.me td{font-weight:700;color:var(--accent)}
 tr.clk{cursor:pointer} tr.clk:hover td{background:var(--hover)}
 .tf{display:grid;gap:10px}
 .tfhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.tfacts{display:flex;gap:18px;margin:6px 0 2px;font-size:.9em}.tfacts .lnk{min-height:32px}
 .tfsides{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tfsides .lbl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .tfsides ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
@@ -2577,7 +2578,16 @@ function NextYearLine({r, M}){
     <p class="sub" style=${{margin:'4px 0 0'}}><b>${pct>0?'+':pct<0?'−':''}${Math.abs(pct)}% vs a typical player</b>: he ${lab}${x.why.length ? ': '+x.why.join('; ')+'.' : '.'} Roughly ${fmtV(r.v*x.rel)} in today's terms by next August.</p>
     <p class="note" style=${{margin:'4px 0 0'}}>Measured on every top-250 player's value a year later, 2018-24 (${nyvTable()===NYV_T_DEC ? 'from late December, this time of year' : 'from late August'}); tested on seasons it wasn't fitted to.</p></div>`; }
 
-function findTrades(teams, me, c, mv, nowV){
+// Turned-down trades (Dec 27 2026): "They said no" or "They countered" snoozes that exact deal with that manager for 3 weeks,
+// kept per league on this device. After that it comes back only if it still qualifies. Same deal = same manager, same players
+// and picks each way. A near-copy (same manager, same players you'd get) stays hidden too unless it offers him clearly more:
+// at least 10% more at market prices than the offer he turned down.
+const SNOOZE_DAYS = 21;
+function dealKey(partnerRid, give, get){ return partnerRid+'|'+give.map(r=>r.k).sort().join(',')+'>'+get.map(r=>r.k).sort().join(','); }
+function snoozeGet(lid){ const a = lsGet('dvb.snooze') || {}, now = Date.now(), L = (a[lid]||[]).filter(x=>now - x.at < SNOOZE_DAYS*864e5); return L; }
+function snoozeSkip(L){ const s = new Set(L.map(x=>x.key)); s.near = new Map(L.filter(x=>x.near && x.gM!=null).map(x=>[x.near, Math.max(x.gM, 0)])); return s; }
+function snoozeSet(lid, L){ const a = lsGet('dvb.snooze') || {}; a[lid] = L; lsSet('dvb.snooze', a); }
+function findTrades(teams, me, c, mv, nowV, skip){
   const star = c.star, lam = ({win:1, neutral:0.5, rebuild:0.15})[c.mode] ?? 0.5, V = r => r.v;
   // "Your starters" = this season: the points each starter is still expected to add above replacement (the redraft board, in
   // dynasty units). Contenders trade for points this year; a dynasty value ladder would credit a rookie who sits.
@@ -2631,6 +2641,7 @@ function findTrades(teams, me, c, mv, nowV){
       // market are about equally accurate, so a big overpay on the board's say-so alone isn't an edge: capped at 15%.
       if(theirMk > 0.15*Math.max(gM, rM)) continue;
       const score = myGain - myCut + lam*myLine - 0.5*Math.max(0, theirMk - 0.05*Math.max(gM, rM)); if(score < 0.04*pkg || myGain - myCut + myLine <= 0) continue;
+      if(skip && (skip.has(dealKey(t.rid, give, get)) || (skip.near && skip.near.has(t.rid+'|'+get.map(r=>r.k).sort().join(',')) && gM < 1.1*skip.near.get(t.rid+'|'+get.map(r=>r.k).sort().join(','))))) continue;   // turned down: snoozed
       out.push({ti, give, get, myGain, myLine, theirMk, theirLine, score, myCut, theirCut, tDir, gB, rB, gM, rM, myBy:[myBase.by, mine2.by], theirBy:[theirBase.by, their2.by], rkMe, rkThem:rkMk[ti], nT}); } });
   out.sort((a,b)=>b.score-a.score);
   const per = {}, gotK = {}, gaveK = {}, pick = [];
@@ -2929,7 +2940,12 @@ function Waivers({teams, me, M, cfg, mv, onOpen, L, nowV, dropCost, dropNote}){
       ${!list.length ? html`<p class="note">Nobody on the board is available at this position.</p>` : null}</div>`;
 }
 function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
-  const [res, setRes] = useState(null);
+  const [res, setRes] = useState(null), lid = L && L.league && L.league.league_id, [sz, setSz] = useState(()=>lid ? snoozeGet(lid) : []);
+  useEffect(()=>{ setSz(lid ? snoozeGet(lid) : []); }, [lid]);
+  const skip = useMemo(()=>snoozeSkip(sz), [sz]);
+  const snooze = (x, why) => { const t = teams[x.ti], e = {key:dealKey(t.rid, x.give, x.get), near:t.rid+'|'+x.get.map(r=>r.k).sort().join(','), gM:x.gM, at:Date.now(), why, with:t.name, give:x.give.map(r=>r.n), get:x.get.map(r=>r.n)};
+    const nx = [...sz.filter(y=>y.key!==e.key), e]; setSz(nx); if(lid) snoozeSet(lid, nx); if(why==='countered') onLoad(x.give.map(r=>r.k), x.get.map(r=>r.k), x.ti); };
+  const unsnooze = k => { const nx = sz.filter(y=>y.key!==k); setSz(nx); if(lid) snoozeSet(lid, nx); };
   // the Team report's read of your team, so the trade ideas line up with it
   const R = useMemo(()=>{ try{ return teamReport(teams, me, M, cfg, mv, nowV, lg, L); }catch(e){ return null; } }, [teams, me, M, cfg, mv, nowV, lg, L]);
   const aud = R ? Object.fromEntries(R.audit.filter(a=>a.tag).map(a=>[a.r.k, a.tag])) : {};
@@ -2938,9 +2954,9 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
     x.give.forEach(r=>{ const t = aud[r.k]; if(t==='sell') o.push(`Moves ${r.n}, on your Shop list.`); else if(t==='high') o.push(`Moves ${r.n} while he's priced high.`); else if(t==='core') o.push(`Gives up ${r.n}, one of your core players: only worth it for what comes back.`); else if(t==='hold') o.push(`Sends ${r.n}, who the market undervalues: you're selling low on him.`); });
     return o; };
   const tnv = tradesLocked(L) ? null : nowV;
-  const key = teams.map(t=>t.rid+':'+t.rows.length).join(',')+'|'+me+'|'+cfg.mode+'|'+mv.src+'|'+JSON.stringify(mv.lg||0)+'|'+M.rows.length+'|'+(M.rows[0]&&M.rows[0].v)+'|'+(tnv?1:0);
+  const key = teams.map(t=>t.rid+':'+t.rows.length).join(',')+'|'+me+'|'+cfg.mode+'|'+mv.src+'|'+JSON.stringify(mv.lg||0)+'|'+M.rows.length+'|'+(M.rows[0]&&M.rows[0].v)+'|'+(tnv?1:0)+'|'+sz.length;
   const redLock = !!(M.redraft && tradesLocked(L));
-  useEffect(()=>{ setRes(null); if(redLock){ setRes({key, list:[]}); return; } const t = setTimeout(()=>{ try{ setRes({key, list:findTrades(teams, me, M.cfg, mv, tnv)}); }catch(e){ console.error(e); setRes({key, list:[]}); } }, 30); return ()=>clearTimeout(t); }, [key]);
+  useEffect(()=>{ setRes(null); if(redLock){ setRes({key, list:[]}); return; } const t = setTimeout(()=>{ try{ setRes({key, list:findTrades(teams, me, M.cfg, mv, tnv, skip)}); }catch(e){ console.error(e); setRes({key, list:[]}); } }, 30); return ()=>clearTimeout(t); }, [key]);
   const T = teams[me];
   return html`<div class="panel"><h2>Trade finder</h2>
       <p class="sub">Deals that help you on this board and that the other manager should accept at market prices.</p>
@@ -2955,7 +2971,8 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
         const pg = POS.map(q=>[q, x.myBy[1][q]-x.myBy[0][q]]).sort((a,b)=>b[1]-a[1])[0], tg = POS.map(q=>[q, x.theirBy[1][q]-x.theirBy[0][q]]).sort((a,b)=>b[1]-a[1])[0];
         const hcs = x.get.map(r=>[r, handcuffOf(r, teams[me].rows)]).filter(([,s])=>s);
         const li = r => html`<li key=${r.k}>${r.pos==='PK' ? html`<span class="pos PK">PK</span>` : html`<${PosTag} p=${r.pos}/>`} ${r.n}<span class="mono">${fmtV(r.v)}</span></li>`;
-        return html`<div class="panel tf" key=${i}><div class="tfhead"><span class="eyebrow">With ${t.name}</span><button class="btn" onClick=${()=>onLoad(x.give.map(r=>r.k), x.get.map(r=>r.k), x.ti)}>Open in calculator</button></div>
+        return html`<div class="panel tf" key=${dealKey(t.rid, x.give, x.get)}><div class="tfhead"><span class="eyebrow">With ${t.name}</span><button class="btn" onClick=${()=>onLoad(x.give.map(r=>r.k), x.get.map(r=>r.k), x.ti)}>Open in calculator</button></div>
+          <div class="tfacts"><button class="lnk" onClick=${()=>snooze(x, 'no')}>They said no</button><button class="lnk" onClick=${()=>snooze(x, 'countered')}>They countered</button></div>
           <div class="tfsides"><div><span class="lbl">You send</span><ul>${x.give.map(li)}</ul></div><div><span class="lbl">You get</span><ul>${x.get.map(li)}</ul></div></div>
           <div class="tfstats"><div><span>Your value</span><b class=${'mono '+(x.myGain>=0?'up':'dn')}>${x.myGain>=0?'+':''}${fmt(x.myGain)}</b></div><div><span>Your starters</span><b class=${'mono '+(x.myLine>=0.5?'up':x.myLine<=-0.5?'dn':'')}>${x.myLine>=0?'+':''}${fmt(x.myLine)}</b></div><div><span>Market says</span><b class="mono">${Math.abs(x.theirMk)<0.04*Math.max(x.gM,x.rM)?'Even':(x.theirMk>0?'Them +':'You +')+fmt(100*Math.abs(x.theirMk)/Math.max(1,x.gM,x.rM),0)+'%'}</b></div>${(()=>{ if(M.redraft) return null; const ny = L2 => L2.reduce((a,r)=>{ const z = nextYear(r, M.season, M); return a + Math.max(0,r.v)*(z ? z.rel : 1); },0), d = ny(x.get) - ny(x.give);
             return html`<div title="Both sides as they're likely to be valued next August, relative to a typical player"><span>In a year</span><b class=${'mono '+(d>=0?'up':'dn')}>${d>=0?'+':''}${fmt(d)}</b></div>`; })()}</div>
@@ -2964,7 +2981,9 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
             ${tg[1]>0.5 ? html`<li>Why they'd say yes: their ${tg[0]} starters rank ${ordn(x.rkThem[tg[0]])} of ${x.nT} and this upgrades them${x.theirMk>=0.04*Math.max(x.gM,x.rM)?', and they win the trade at market prices':''}.</li>` : x.theirMk>=0.04*Math.max(x.gM,x.rM) ? html`<li>Why they'd say yes: at market prices they come out ahead.</li>` : null}
             ${x.tDir==='rebuild' ? html`<li>${t.name} reads as rebuilding (bottom third on this season's outlook, and not strong for the seasons after), so they'd rather have youth and picks than points now: this package isn't older than what they send.</li>` : x.tDir==='win' && x.theirLine>0.5 ? html`<li>${t.name} is in the top third and chasing a title: points this season matter most to them.</li>` : null}
             ${x.myCut>0.5 ? html`<li>Roster: you'd have to drop a player worth about ${fmt(x.myCut)} to fit everyone (counted).</li>` : null}
-            ${x.theirCut>0.5 ? html`<li>Roster: they'd have to drop a player worth about ${fmt(x.theirCut)} (counted against the deal for them).</li>` : null}</ul></div>`; })}`;
+            ${x.theirCut>0.5 ? html`<li>Roster: they'd have to drop a player worth about ${fmt(x.theirCut)} (counted against the deal for them).</li>` : null}</ul></div>`; })}
+    ${sz.length ? html`<details class="panel"><summary><b>Turned down (${sz.length})</b> <span class="note">hidden for ${SNOOZE_DAYS/7} weeks, then shown again only if they still qualify</span></summary>
+      <ul class="why" style=${{marginTop:8}}>${sz.slice().sort((a,b)=>b.at-a.at).map(e=>html`<li key=${e.key}><b>${e.with}</b> ${e.why==='countered' ? 'countered' : 'said no'}: you send ${e.give.join(' + ')}, get ${e.get.join(' + ')}. <span class="note">Back ${new Date(e.at + SNOOZE_DAYS*864e5).toLocaleDateString(undefined, {month:'short', day:'numeric'})}.</span> <button class="lnk" onClick=${()=>unsnooze(e.key)}>Show again now</button></li>`)}</ul></details>` : null}`;
 }
 
 // ---------- Team report: a full review of your team inside its league, the way a paid roster review reads ----------
@@ -3073,10 +3092,10 @@ function teamRanks(teams, me, cfg, nowV){
 function likelyOf(x, teams, act){ const pkg = Math.max(x.gM, x.rM, 1), m = x.theirMk/pkg, opp = x.tDir==='rebuild' || x.tDir==='win';
   let s = m >= 0.03 ? 2 : m >= -0.01 ? 1 : 0; if(opp && x.theirLine > 0.5) s++; if(!(act[teams[x.ti].rid] > 0)) s--;
   return s >= 2 ? 'Likely' : s >= 1 ? 'Possible' : 'Long shot'; }
-function roadMap(teams, me, M, cfg, mv, nowV, act, nSteps){
+function roadMap(teams, me, M, cfg, mv, nowV, act, nSteps, skip){
   let cur = teams; const acquired = new Set(), steps = [], start = teamRanks(teams, me, cfg, nowV);
   for(let k=0; k<(nSteps||4); k++){
-    const list = findTrades(cur, me, cfg, mv, nowV).filter(x=>!x.give.some(r=>acquired.has(r.k)));
+    const list = findTrades(cur, me, cfg, mv, nowV, skip).filter(x=>!x.give.some(r=>acquired.has(r.k)));
     if(!list.length) break; const x = list[0];
     // backups: other managers, ideally for the same player you're sending or the same position you're filling
     const need = new Set(x.get.filter(r=>r.pos!=='PK').map(r=>r.pos)), gk = new Set(x.give.map(r=>r.k));
@@ -3090,10 +3109,10 @@ const tradesLocked = L => { const lg = L && L.league, st = (lg && lg.settings)||
 function Report({teams, me, M, cfg, setCfg, mv, nowV, lg, L, onOpen, go, prof}){
   const tnv = tradesLocked(L) ? null : nowV;   // trades locked: the next trade happens for next season, so "this season" doesn't count
   const R = useMemo(()=>{ try{ return teamReport(teams, me, M, cfg, mv, nowV, lg, L); }catch(e){ console.error(e); return null; } }, [teams, me, M, cfg, mv, nowV, lg, L]);
-  const trades = useMemo(()=>{ if(!R) return null; try{ return findTrades(teams, me, M.cfg, mv, tnv).slice(0,3); }catch(e){ console.error(e); return []; } }, [R]);
+  const trades = useMemo(()=>{ if(!R) return null; try{ const lid = L && L.league && L.league.league_id, sk = snoozeSkip(lid ? snoozeGet(lid) : []); return findTrades(teams, me, M.cfg, mv, tnv, sk).slice(0,3); }catch(e){ console.error(e); return []; } }, [R]);
   const [road, setRoad] = useState(null), rk = R ? R.mine.t.rid+'|'+(cfg.mode||'neutral')+'|'+teams.map(t=>t.rows.length).join(',')+'|'+(mv?mv.src:'') : '';
   const redLock = !!(M.redraft && tradesLocked(L));   // redraft past the deadline: no more trades this season, and rosters reset after it
-  useEffect(()=>{ if(!R) return; setRoad(null); if(redLock){ setRoad({rk, steps:[]}); return; } const h = setTimeout(()=>{ try{ setRoad({rk, ...roadMap(teams, me, M, M.cfg, mv, tnv, R.act, 4)}); }catch(e){ console.error(e); setRoad({rk, steps:[]}); } }, 60); return ()=>clearTimeout(h); }, [rk, R]);
+  useEffect(()=>{ if(!R) return; setRoad(null); if(redLock){ setRoad({rk, steps:[]}); return; } const h = setTimeout(()=>{ try{ setRoad({rk, ...roadMap(teams, me, M, M.cfg, mv, tnv, R.act, 4, snoozeSkip((L && L.league) ? snoozeGet(L.league.league_id) : []))}); }catch(e){ console.error(e); setRoad({rk, steps:[]}); } }, 60); return ()=>clearTimeout(h); }, [rk, R]);
   if(!R) return html`<div class="panel empty"><b>Couldn't build the report</b><span>Try Refresh on the league.</span></div>`;
   const {X, mine, n, third, audit, targets, partners, waivers, timing} = R, T = mine.t, dir = mine.dir;
   const red = !!M.redraft, modeFor = red ? null : {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[dir];
