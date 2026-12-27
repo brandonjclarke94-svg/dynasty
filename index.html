@@ -1748,7 +1748,7 @@ function Row({r, top, onOpen, posView, mv, eg, star, w}){
         ${r.st.rookie ? html`<span class="tag rook">No games yet</span>` : null}
         ${r.adj ? html`<span class="tag adj">${r.adj>0?'+':''}${r.adj}%</span>` : null}
         ${mv && dv!=null ? html`<span class="ecr">since wk ${mv}: <b class=${dv>=0?'up':'dn'}>${dv>=0?'+':''}${fmt(dv)}</b>${rO && rO!==r.rank ? ` · was #${rO}` : ''}</span>` : null}
-        ${ex ? html`<span class="ecr mob" title=${'Expert consensus rank '+ex}>ECR ${ex}${d ? html` <b class=${d>0?'up':'dn'}>${d>0?'▲'+d:'▼'+(-d)}</b>` : null}</span>` : null}
+        ${ex ? html`<span class="ecr mob" title=${posView ? 'Expert rank at his position' : 'Expert consensus rank, all positions'}>ECR ${posView ? r.pos+ex : '#'+ex}${d ? html` <b class=${d>0?'up':'dn'}>${d>0?'▲'+d:'▼'+(-d)}</b>` : null}</span>` : null}
         ${eg && r.eGap!=null ? html`<span class="ecr"><b class=${r.eGap>0?'up':'dn'}>${r.eGap>0?'+':''}${fmt(r.eGap)} value</b> vs ECR spot</span>` : null}
         ${r.pubFlag ? html`<span class=${'mkt '+r.pubFlag} title=${'Public market (FantasyCalc, real trades): '+r.pos+r.pubPos+'. The board has him '+(r.pubFlag==='above'?'well above':'well below')+' that.'}>Market ${r.pos}${r.pubPos}</span>` : null}</div>
     </span>
