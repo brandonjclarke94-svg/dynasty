@@ -2458,10 +2458,10 @@ function marketFn(M, fc, idx){
     const P = M.rows.filter(r=>fv[r.k]).sort((a,b)=>fv[b.k]-fv[a.k]), pR = {}, cnt = {};
     P.forEach(r=>{ cnt[r.pos] = (cnt[r.pos]||0)+1; pR[r.k] = cnt[r.pos]; });
     const rat = P.slice(0,120).filter(r=>r.v>0).map(r=>r.v/fv[r.k]).sort((a,b)=>a-b), k = rat.length ? rat[rat.length>>1] : 0, low = P.length ? fv[P[P.length-1].k] : 0;
-    const f = r => { if(!r || r.pos==='PK') return r ? r.v : 0; return fv[r.k] ? k*fv[r.k] : Math.min(r.v, k*low); };
+    const f = r => { if(r && r.startup && r.win){ const m = r.win.map(f).sort((a,b)=>a-b); return m[m.length>>1]; } if(!r || r.pos==='PK') return r ? r.v : 0; return fv[r.k] ? k*fv[r.k] : Math.min(r.v, k*low); };
     f.rank = r => pR[r.k] || null; f.label = 'Public'; f.src = 'FantasyCalc'; f.at = fc.at; f.tep = M.cfg.tep>0; f.scored = !!M.scoreF; return f; }
   const lad = {}, nE = {}; POS.forEach(q=>{ const P = M.rows.filter(r=>r.pos===q); lad[q] = P.map(r=>r.v).sort((a,b)=>b-a); nE[q] = P.filter(r=>r.ecrPos).length; });
-  const f = r => { if(!r || r.pos==='PK') return r ? r.v : 0; const L = lad[r.pos]; if(!L || !L.length) return r.v;
+  const f = r => { if(r && r.startup && r.win){ const m = r.win.map(f).sort((a,b)=>a-b); return m[m.length>>1]; } if(!r || r.pos==='PK') return r ? r.v : 0; const L = lad[r.pos]; if(!L || !L.length) return r.v;
     return r.ecrPos ? L[Math.min(L.length, r.ecrPos)-1] : Math.min(r.v, L[Math.min(L.length-1, nE[r.pos])]||0); };
   f.rank = r => r.ecrPos || null; f.label = 'Experts'; f.src = 'expert consensus'; return f; }
 // best starting lineup (dedicated slots first, then flex, then superflex), by a value function
@@ -2479,7 +2479,7 @@ function startupValues(M, nT){ if(M.redraft) return []; const cf = M.cfg, ix = c
   const P = M.rows.filter(r=>r.pos!=='PK' && r.ecr && r.ecr[ix]).sort((a,b)=>a.ecr[ix]-b.ecr[ix]), out = [];
   for(let rd=1; rd<=40; rd++) for(let sl=1; sl<=nT; sl++){ const no = (rd-1)*nT + sl; if(no > P.length - 3) break;   // Sleeper's 8.04 = the 4th pick of round 8
     const w = P.slice(Math.max(0, no-4), no+3).slice().sort((a,b)=>a.v-b.v), mid = w[w.length>>1];
-    out.push({k:`sp${rd}.${pad(sl)}`, n:`Startup ${rd}.${pad(sl)}`, pos:'PK', startup:true, no, rd, v:mid.v, st:mid.st, near:P.slice(Math.max(0,no-2), no+1).map(r=>r.n)}); }
+    out.push({k:`sp${rd}.${pad(sl)}`, n:`Startup ${rd}.${pad(sl)}`, pos:'PK', startup:true, no, rd, v:mid.v, st:mid.st, win:w, near:P.slice(Math.max(0,no-2), no+1).map(r=>r.n)}); }
   return out; }
 // Pick-in-round for a draft slot: linear drafts keep the slot every round; snake drafts flip on even rounds, and a third-round
 // reversal (Sleeper's reversal_round) flips the pattern from that round on.
@@ -2525,6 +2525,9 @@ function teamDirs(teams, c, N){
   const wRec = gp>=4 ? Math.min(0.7, 0.3 + 0.4*(gp-4)/6) : 0;
   const rNow = rankOf(teams.map((t,i)=>wRec*(0.75*rRec[i] + 0.25*rPF[i]) + (1-wRec)*rNowL[i]), false);
   // redraft: there is no "ahead"; every team is a contender, on the bubble, or a long shot this season
+  // before a startup draft (no players on any roster, no games) there's nothing to read a direction from: everyone is in the
+  // middle (Dec 27 audit: ties made the list order look like a ranking, so team9 "was in the bottom third")
+  if(!teams.some(t=>t.rows.length) && gp===0) return {dir:teams.map(()=>'middle'), rNow, rFut, rAll, rRec, empty:true};
   const dir = teams.map((t,i)=>{ const a = rNow[i], b = rFut[i], cc = rAll[i];
     if(c.league==='redraft') return a<=third ? 'contend' : a>n-third ? 'out' : 'bubble';
     if(a<=third) return b<=Math.ceil(n/2) ? 'contend' : 'closing';
@@ -2726,7 +2729,7 @@ function SleeperPanel({S, M, cfg, setCfg, hasFd, teams, me, setMe}){
   const lg = S.L && S.L.league, T = teams && me>=0 ? teams[me] : null;
   // connected: one compact header shared by every trade tool (league, your team, your direction), so the tools sit right under it
   if(lg){ const n = (teams||[]).length, ord = (teams||[]).map((t,i)=>({i, p:(t.w+0.5*t.t)/Math.max(1,t.w+t.l+t.t), pf:t.pf})).sort((a,b)=>(b.p-a.p)||(b.pf-a.pf)).map(x=>x.i), r = ord.indexOf(me), th = Math.ceil(n/3);
-    const sug = n && r>=0 ? (r < th ? 'win' : r >= n-th ? 'rebuild' : 'neutral') : null, lab = {win:'Win now', neutral:'Neutral', rebuild:'Rebuild'};
+    const played = (teams||[]).some(t=>t.w+t.l+t.t>0 || t.rows.length), sug = played && n && r>=0 ? (r < th ? 'win' : r >= n-th ? 'rebuild' : 'neutral') : null, lab = {win:'Win now', neutral:'Neutral', rebuild:'Rebuild'};
     return html`<div class="panel slp"><div class="slphead"><div style=${{minWidth:0}}><h2 style=${{margin:0}}>${lg.name}</h2><span class="eyebrow">${lgSummary(lg)}</span></div>
       <div class="slpbtns"><button class="btn" aria-label="Refresh league" onClick=${()=>S.loadLeague(lg.league_id)} disabled=${S.busy}>${S.busy?'…':'Refresh'}</button><button class="btn" onClick=${()=>{ S.setL(null); S.save({u:S.conn.u, uid:S.conn.uid}); S.findUser(S.conn.u, season); }}>Change</button></div></div>
     <div style=${{marginTop:8}}><select id="slpteam" aria-label="Your team" class="sel" value=${me} onChange=${e=>setMe(+e.target.value)}>${(teams||[]).map((t,i)=>html`<option key=${t.rid} value=${i}>${t.name}${t.user && t.user!==t.name ? ' ('+t.user+')' : ''} · ${t.w}-${t.l}${t.t?'-'+t.t:''}</option>`)}</select></div>
@@ -2959,7 +2962,7 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
           <ul class="why">${fitLines(x).map(w=>html`<li key=${'f'+w}><b>${w}</b></li>`)}${why.map(w=>html`<li key=${w}>${w}</li>`)}${hcs.map(([r,s])=>html`<li key=${'hc'+r.k}>${r.n} handcuffs your ${s.n}: insurance if he gets hurt.</li>`)}
             ${x.myLine>=0.5 && pg[1]>0.5 ? html`<li>${x.rkMe[pg[0]] > Math.ceil(x.nT/3) ? 'Fills a need' : 'Upgrades a strength'}: your ${pg[0]} starters rank ${ordn(x.rkMe[pg[0]])} of ${x.nT}, and this adds ${fmt(pg[1])}.</li>` : null}
             ${tg[1]>0.5 ? html`<li>Why they'd say yes: their ${tg[0]} starters rank ${ordn(x.rkThem[tg[0]])} of ${x.nT} and this upgrades them${x.theirMk>=0.04*Math.max(x.gM,x.rM)?', and they win the trade at market prices':''}.</li>` : x.theirMk>=0.04*Math.max(x.gM,x.rM) ? html`<li>Why they'd say yes: at market prices they come out ahead.</li>` : null}
-            ${x.tDir==='rebuild' ? html`<li>${t.name} is in the bottom third this year, so they'd rather have youth and picks than points now: this package isn't older than what they send.</li>` : x.tDir==='win' && x.theirLine>0.5 ? html`<li>${t.name} is in the top third and chasing a title: points this season matter most to them.</li>` : null}
+            ${x.tDir==='rebuild' ? html`<li>${t.name} reads as rebuilding (bottom third on this season's outlook, and not strong for the seasons after), so they'd rather have youth and picks than points now: this package isn't older than what they send.</li>` : x.tDir==='win' && x.theirLine>0.5 ? html`<li>${t.name} is in the top third and chasing a title: points this season matter most to them.</li>` : null}
             ${x.myCut>0.5 ? html`<li>Roster: you'd have to drop a player worth about ${fmt(x.myCut)} to fit everyone (counted).</li>` : null}
             ${x.theirCut>0.5 ? html`<li>Roster: they'd have to drop a player worth about ${fmt(x.theirCut)} (counted against the deal for them).</li>` : null}</ul></div>`; })}`;
 }
