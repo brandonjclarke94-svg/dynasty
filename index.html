@@ -3503,6 +3503,16 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
         ${linked ? html`<${Seg} label="Drafted players" value=${hide?'hide':'show'} onChange=${v=>setHide(v==='hide')} opts=${[['hide','Hide drafted'],['show','Show all']]}/>` : null}
         ${(rosterRows.length || linked) ? html`<${Seg} label="Order" value=${sort} onChange=${setSort} opts=${[['board','Best available'],['you','Best for you']]}/>` : null}
       </div></div>` : null}
+    ${(()=>{ // kickers and defenses (Dec 27 2026): the board doesn't value them, so the helper keeps your last picks free for the
+      // K and DST spots your league starts, and tells you when it's time to take them
+      if(!linked || !slot || !dr || dr.status==='complete') return null; const rp = (S0.L && S0.L.league && S0.L.league.roster_positions) || [];
+      const need = {K:rp.filter(x=>x==='K').length, DEF:rp.filter(x=>x==='DEF').length}; if(!need.K && !need.DEF) return null;
+      const have = {K:0, DEF:0}; picks.forEach(p=>{ const q = p.metadata && p.metadata.position; if(p.picked_by===uid && have[q]!=null) have[q]++; });
+      const still = ['K','DEF'].flatMap(q=>Array(Math.max(0, need[q]-have[q])).fill(q)); if(!still.length) return null;
+      const lab = q => q==='DEF' ? 'defense' : 'kicker', left = nxt.length, now = left <= still.length, lastR = nxt.slice(-still.length).map(x=>x.r);
+      return html`<div class="panel" style=${now ? {borderColor:'var(--warn, #e0a030)'} : null}><h2>${now ? `Take your ${lab(still.includes('DEF') ? 'DEF' : 'K')} now` : 'Kicker and defense'}</h2>
+        <p class="sub">${now ? html`You have ${left} pick${left===1?'':'s'} left and still need ${still.map(lab).join(' and ')}. Take ${still.length===1 ? 'it' : 'them'} with ${left===1 ? 'this pick' : 'these picks'}: the best one left in Sleeper's list.` : html`You still need ${still.map(lab).join(' and ')}. Leave ${still.length===1 ? 'it' : 'them'} for your last ${still.length===1 ? 'pick' : still.length+' picks'} (round${lastR.length>1?'s':''} ${lastR.join(' and ')}). Kickers and defenses swing week to week and the ones left at the end score close to the ones taken earlier, so every pick before that goes to players the board values.`}</p>
+        <p class="note">The suggestions below cover QB, RB, WR and TE only.</p></div>`; })()}
     ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${true} onOpen=${onOpen}
         eOf=${(()=>{ const ix = k==='redraft' ? 2 : (cfg.sf || cfg.qb>=2 ? 0 : 1), mx = B.rows.reduce((a,r)=>Math.max(a, (r.ecr&&r.ecr[ix])||0), 0); return r => (r.ecr && r.ecr[ix]) || Math.max(mx+1, r.rank); })()}
         scorer=${xs=>{ const ros = [...rosterRows, ...xs], f = xs.length ? fitOn(ros) : fit; return r=>r.v*f(r); }}/>` : null}
