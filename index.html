@@ -1239,6 +1239,7 @@ function calibMap(tab, v){ if(!tab || tab.length<2 || !(v>0)) return v; const lx
 const ABS_K = 0.65;   // how far draft-slot anchors move to the absolute scale (1QB vs superflex check: QB prospects fall in 1QB, NFL QBs keep their market alignment)
 const LOST_MD = 0.3;   // extra markdown for a non-starter RB/WR's lost season (backtested)
 const topF = x => x>TOP_T ? TOP_T*Math.pow(x/TOP_T, TOP_G) : x;
+const ECRPOS_G = {v:null};   // FantasyPros position lists, set when loaded (so every board built on the page uses them)
 function rankAll(players, cfgIn, now, adj){
   const c = {...DEF, ...cfgIn}; adj = adj||{};
   if(c.league==='keeper') return keeperBoard(players, cfgIn, now, adj);
@@ -1393,6 +1394,16 @@ function rankAll(players, cfgIn, now, adj){
   // experts do list. Now an unlisted player counts as ranked just below the last player the experts list at his position;
   // that can only pull him down (if the board already has him lower, his own rank is used). ECR_UNR: 0 = off.
   const ECR_UNR = c.ecrUnr!=null ? +c.ecrUnr : 1;
+  // Expert order inside a position from FantasyPros' POSITION pages (Dec 28 2026), for RB and WR. The overall list and the RB
+  // page can disagree (Dec 25: overall Bijan 3.83 vs Gibbs 4.17 average rank; RB page tied 1.6 each, Gibbs first). Backtest
+  // 2020-24: RB a little better from the position pages (0.593 -> 0.597 superflex, 0.604 -> 0.609 1QB), WR equal or +0.001;
+  // QB and TE a little worse, so those keep the overall order. The players keep the same overall expert slots between them,
+  // only who gets which changes. Players a position page doesn't list keep theirs.
+  const EP = cfgIn.__ecrpos || ECRPOS_G.v, nmK = x => String(x||'').toLowerCase().replace(/\b(jr|sr|ii|iii|iv|v)\.?$/,'').replace(/[^a-z]/g,'');
+  if(EP && EP.pos) ['RB','WR'].forEach(q=>{ const L = EP.pos[q]; if(!L || L.length<12) return; const at = new Map(L.map((x,i)=>[nmK(x[0]), i]));
+    [0,1].forEach(ix=>{ const R = out.filter(r=>r.pos===q && r.ecr && r.ecr[ix] && at.has(nmK(r.n))); if(R.length<12) return;
+      const slots = R.map(r=>r.ecr[ix]).sort((a,b)=>a-b), ord = [...R].sort((a,b)=>at.get(nmK(a.n))-at.get(nmK(b.n)) || a.ecr[ix]-b.ecr[ix]);
+      ord.forEach((r,i)=>{ if(!r.__ecrCopy){ r.ecr = r.ecr.slice(); r.__ecrCopy = 1; } r.ecr[ix] = slots[i]; }); }); });
   if(ew>0) POS.forEach(q=>{ const PR = out.filter(r=>r.pos===q && r.ecr && r.ecr[em] && r.v>0); if(PR.length<12) return;
     const P = ECR_UNR ? out.filter(r=>r.pos===q && r.v>0 && (r.ecr && r.ecr[em] || !(r.p && r.p.pro))) : PR;
     const byV = [...P].sort((a,b)=>b.v-a.v), ladder = byV.map(r=>r.v), bR = new Map(byV.map((r,i)=>[r,i+1]));
@@ -4671,7 +4682,7 @@ function App(){
           const r = await fetch('data.json', {cache:'no-store'}); if(!r.ok) throw new Error('no data');
           const d = await r.json(), o = {};
           ['meta','adj','defaults','classes','injuries','outlook',...POS].forEach(k=>{ o[k] = d[k]||null; o['_'+k] = true; });
-          if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects; if(d.rk) o.rk = d.rk; if(d.rkhist) o.rkhist = d.rkhist; if(d.colprof) o.colprof = d.colprof;
+          if(d.ecr0) o.ecr0 = d.ecr0; if(d.sched) o.sched = d.sched; if(d.week) o.week = d.week; if(d.slmap) o.slmap = d.slmap; if(d.prospects) o.prospects = d.prospects; if(d.rk) o.rk = d.rk; if(d.ecrpos) o.ecrpos = d.ecrpos; if(d.rkhist) o.rkhist = d.rkhist; if(d.colprof) o.colprof = d.colprof;
           fetch('fc.json').then(x=>x.ok?x.json():null).then(f=>{ if(f && f.v && alive) setD(o2=>({...o2, fc:f})); }).catch(()=>{});
           fetch('dc.json', {cache:'no-store'}).then(x=>x.ok?x.json():null).then(f=>{ if(f && f.rows && alive) setD(o2=>({...o2, dc:f})); }).catch(()=>{});
           fetch('trend.json', {cache:'no-store'}).then(x=>x.ok?x.json():null).then(f=>{ if(f && f.add && alive) setD(o2=>({...o2, trend:f})); }).catch(()=>{});
@@ -4697,6 +4708,7 @@ function App(){
       unsubs.push(db.doc('board/trendh').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.days) setD(o=>({...o, trendh:d})); }, ()=>{}));
       unsubs.push(db.doc('board/colprof').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.p) setD(o=>({...o, colprof:d})); }, ()=>{}));
       unsubs.push(db.doc('board/rkhist').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.classes) setD(o=>({...o, rkhist:d})); }, ()=>{}));
+      unsubs.push(db.doc('board/ecrpos').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.pos) setD(o=>({...o, ecrpos:d})); }, ()=>{}));   // FantasyPros position lists (RB/WR order)
       unsubs.push(db.doc('board/rk').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, rk:d})); }, ()=>{}));   // FantasyPros rookie consensus   // next year's college prospects
       unsubs.push(db.doc('board/slmap').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d) setD(o=>({...o, slmap:d})); }, ()=>{}));   // Sleeper ids (older boards)
       unsubs.push(db.doc('board/week').onSnapshot(snap=>{ const d = snap.exists ? snap.data() : null; if(d && d.rows) setD(o=>({...o, week:d})); }, ()=>{}));   // this week's player news (status, role)
@@ -4728,7 +4740,7 @@ function App(){
   }, [D.QB, D.RB, D.WR, D.TE, D.injuries, D.outlook]);
   const M = useMemo(()=>{
     if(!players.length) return null;
-    const adj = (D.adj&&D.adj.rows)||{}, cls = (D.classes&&D.classes.years)||{}, m = rankAll(players, {...cfg, __class:cls, __dc:(D.dc&&D.dc.rows)||null, __ecrAt:(D.meta&&D.meta.ecrAt)||null, __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, slIndex(players, D.slmap), cfg)}, now, adj);
+    const adj = (D.adj&&D.adj.rows)||{}, cls = (D.classes&&D.classes.years)||{}, m = rankAll(players, {...cfg, __class:cls, __dc:(D.dc&&D.dc.rows)||null, __ecrAt:(D.meta&&D.meta.ecrAt)||null, __ecrpos:(ECRPOS_G.v = D.ecrpos||null), __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, slIndex(players, D.slmap), cfg)}, now, adj);
     const w30 = D.meta && D.meta.w30;
     if(w30){   // the same board as of ~30 days ago: this season's stats through week w30, everyone 30 days younger
       const S = String(m.season), then = now - 30*864e5;
@@ -4756,7 +4768,7 @@ function App(){
       m.w7 = w7;
     }
     return m;
-  }, [players, JSON.stringify(cfg), D.adj, D.meta, D.classes, D.comps, D.fc, D.slmap, D.dc, kver]);
+  }, [players, JSON.stringify(cfg), D.adj, D.meta, D.classes, D.comps, D.fc, D.slmap, D.dc, D.ecrpos, kver]);
   // public market (FantasyCalc, real trades) beside each player: his position rank there, its value on this board's scale,
   // and a flag where the two disagree a lot (a second look, never a change to his value)
   const slIdx = useMemo(()=>slIndex(players, D.slmap), [players, D.slmap]);
