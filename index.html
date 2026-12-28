@@ -3360,6 +3360,63 @@ function DraftTeams({B, dr, picks, users, uid, cfg, onOpen}){
     <p class="note" style=${{marginTop:6}}>Values from this draft board (${B.redraft ? 'this season' : 'dynasty'}). Kickers and defenses aren't counted.</p></div>`;
 }
 
+// Kickers and defenses in the draft helper (Dec 27 2026). The board doesn't value K or DEF (one-year scoring, no dynasty
+// value), so this reads them on their own: points per game last season in YOUR league's scoring (Sleeper's season stats,
+// each stat times your league's points for it), pulled toward the average for small samples (games/(games+6)). Then it
+// reads the draft: who's gone, how many teams still need one, and each team's remaining picks. Teams mostly take K and DEF
+// in their last few picks, so each team still needing one is expected to take it in one of its last few picks (wider when
+// a run is on: 3+ taken in the last round of picks). That gives how many go before your next pick and who's likely left;
+// if the drop by your next pick is big late in the draft, or you're out of spare picks, it says take one now.
+const KD_CACHE = {};
+async function kdStats(yr){ if(KD_CACHE[yr]) return KD_CACHE[yr];
+  const r = await fetch('https://api.sleeper.app/stats/nfl/'+yr+'?season_type=regular&position%5B%5D=K&position%5B%5D=DEF&order_by=pts_ppr');
+  if(!r.ok) throw new Error('stats '+r.status); const j = await r.json(); KD_CACHE[yr] = Array.isArray(j) ? j : []; return KD_CACHE[yr]; }
+function KDefPanel({dr, picks, nxt, uid, L}){
+  const lg = L && L.league, rp = (lg && lg.roster_positions) || [], need = {K:rp.filter(x=>x==='K').length, DEF:rp.filter(x=>x==='DEF').length};
+  const [pool, setPool] = useState(null), [err, setErr] = useState(false);
+  const season = +((dr && dr.season) || (lg && lg.season) || new Date().getFullYear());
+  useEffect(()=>{ if(!need.K && !need.DEF) return; let dead = false;
+    (async()=>{ try{ let rows = [], used = season; for(let t=0, yr = season; t<3 && rows.filter(x=>((x.stats||{}).gp||0)>=4).length<20; t++, yr--){ rows = await kdStats(yr); used = yr; }
+        if(!dead) setPool({rows, yr: used}); }catch(e){ if(!dead) setErr(true); } })(); return ()=>{ dead = true; }; }, [season, need.K, need.DEF]);
+  if(!need.K && !need.DEF) return null;
+  const order = dr.draft_order || {}, n = (dr.settings && dr.settings.teams) || Object.keys(order).length || 12;
+  const have = {}, takenId = new Set(); picks.forEach(p=>{ const q = p.metadata && p.metadata.position; if(q==='K' || q==='DEF'){ takenId.add(String(p.player_id)); const who = p.picked_by || ('r'+p.roster_id); have[who] = have[who] || {K:0, DEF:0}; have[who][q]++; } });
+  const mine = have[uid] || {K:0, DEF:0}, still = ['K','DEF'].flatMap(q=>Array(Math.max(0, need[q]-mine[q])).fill(q));
+  if(!still.length) return null;
+  const lab = q => q==='DEF' ? 'defense' : 'kicker', left = nxt.length, myNext = nxt[0], must = left <= still.length;
+  const sc = (lg && lg.scoring_settings) || {};
+  // value each K/DEF: per game in this league's scoring, shrunk toward the position's starter average
+  const byPos = {K:[], DEF:[]};
+  if(pool) pool.rows.forEach(x=>{ const pl = x.player || {}, q = pl.position, s = x.stats || {}, gp = s.gp || s.gms_active || 0; if(!byPos[q] || gp < 1) return;
+    let pts = 0; for(const k in s){ if(sc[k] != null && typeof s[k] === 'number') pts += sc[k]*s[k]; } if(!(pts > 0)) pts = s.pts_ppr || s.pts_std || 0;
+    byPos[q].push({id:String(x.player_id), n: q==='DEF' ? ((pl.first_name||'')+' '+(pl.last_name||'')).trim() : ((pl.first_name||'')+' '+(pl.last_name||'')).trim(), team: pl.team || x.team || '', gp, raw: pts/gp}); });
+  ['K','DEF'].forEach(q=>{ const a = byPos[q].sort((x,y)=>y.raw-x.raw), top = a.slice(0, Math.max(4, n*Math.max(1, need[q])));
+    const mu = top.length ? top.reduce((t,x)=>t+x.raw, 0)/top.length : 0; a.forEach(x=>x.ppg = (x.gp*x.raw + 6*mu)/(x.gp+6)); a.sort((x,y)=>y.ppg-x.ppg); });
+  // expected K/DEF taken by other teams before each of my picks
+  const lastN = picks.slice(-n), run = lastN.filter(p=>p.metadata && (p.metadata.position==='K' || p.metadata.position==='DEF')).length >= 3;
+  const others = Object.entries(order).filter(([u])=>u!==uid);
+  const goneBy = (q, no) => others.reduce((t,[u,slot])=>{ const h = (have[u]||{})[q]||0, ns = Math.max(0, need[q]-h); if(!ns) return t;
+      const theirs = nextPicks(dr, picks.length, slot), win = Math.min(theirs.length, Math.max(ns+2, run ? 6 : 3)), lastW = theirs.slice(-win);
+      return t + (win ? ns * lastW.filter(x=>x.no < no).length / win : 0); }, 0);
+  // "best" = who's likely still there at your next pick (nxt[0]); compared with your pick after that (nxt[1]) and your last pick
+  const plan = [...new Set(still)].map(q=>{ const av0 = byPos[q].filter(x=>!takenId.has(x.id)), at0 = goneBy(q, nxt[0].no), av = av0.slice(Math.min(Math.max(0, av0.length-1), Math.round(at0))), best = av[0];
+    const atNext = nxt[1] ? goneBy(q, nxt[1].no) - at0 : 0, atLast = goneBy(q, nxt[nxt.length-1].no) - at0;
+    const pNext = av[Math.min(av.length-1, Math.round(atNext))], pLast = av[Math.min(av.length-1, Math.round(atLast))];
+    return {q, av, best, atNext, atLast, dropNext: best && pNext ? best.ppg - pNext.ppg : 0, dropLast: best && pLast ? best.ppg - pLast.ppg : 0, pNext, pLast}; });
+  const R = (dr.settings && dr.settings.rounds) || 0, late = myNext && R && myNext.r >= R - 4;
+  const urgent = plan.filter(p=>p.best && (must || (late && p.dropNext >= 1.0) || (nxt.length <= still.length + 1 && p.dropNext >= 0.5))).sort((a,b)=>b.dropNext-a.dropNext);
+  const onClock = myNext && myNext.no === picks.length + 1;
+  const f1 = x => x==null ? '–' : x.toFixed(1);
+  const head = must ? `Take your ${lab(urgent[0] ? urgent[0].q : still[0])} now` : urgent.length ? `${onClock ? 'Take' : 'Next pick: take'} a ${lab(urgent[0].q)}` : 'Kicker and defense: wait';
+  return html`<div class="panel" style=${must || urgent.length ? {borderColor:'#e0a030'} : null}><h2>${head}</h2>
+    <p class="sub">${must ? html`You have ${left} pick${left===1?'':'s'} left and still need ${still.map(lab).join(' and ')}.` :
+      urgent.length ? html`${onClock ? 'You' : 'At '+myNext.r+'.'+String(myNext.inR).padStart(2,'0')+' you'} should still get ${urgent[0].best.n}. If you wait until the pick after (${nxt[1] ? nxt[1].r+'.'+String(nxt[1].inR).padStart(2,'0') : '–'}), about ${Math.round(urgent[0].atNext)} more ${urgent[0].q==='DEF'?'defenses':'kickers'} should go and the best one left drops about ${f1(urgent[0].dropNext)} points a week (${urgent[0].best.n} ${f1(urgent[0].best.ppg)} → ~${urgent[0].pNext ? urgent[0].pNext.n+' '+f1(urgent[0].pNext.ppg) : '–'}).${run ? ' A run is on: 3+ went in the last round.' : ''}` :
+      html`You still need ${still.map(lab).join(' and ')}. Plan: take ${still.length===1 ? 'it' : 'them'} with your last ${still.length===1 ? 'pick' : still.length+' picks'} (${nxt.slice(-still.length).map(x=>x.r+'.'+String(x.inR).padStart(2,'0')).join(' and ')}) and keep using picks on players until then; this changes if a run starts. ${plan.map(p=>p.best ? `By your last pick about ${Math.round(p.atLast)} more ${p.q==='DEF'?'defenses':'kickers'} go; you'd still get ~${p.pLast ? p.pLast.n+' ('+f1(p.pLast.ppg)+')' : '–'}, ${f1(p.dropLast)} a week below the best one at your next pick.${p.dropLast >= 2 ? ` The top ${p.q==='DEF'?'defenses':'kickers'} are clearly better here, so taking ${p.best.n} a round or two early is worth it once the players left are bench depth.` : ''}` : '').join(' ')}${run ? ' A run is on (3+ in the last round): this will update as picks come in.' : ''}`}</p>
+    ${err ? html`<p class="note">Couldn't load kicker and defense stats from Sleeper. Take the best one left in Sleeper's list when this says to.</p>` : !pool ? html`<p class="note">Loading kicker and defense stats…</p>` :
+      plan.map(p=>html`<div style=${{marginTop:'8px'}}><div class="eyebrow">${p.q==='DEF'?'Defenses':'Kickers'} likely there at your next pick · points a week, ${pool.yr} in your scoring</div>
+        ${p.av.slice(0,6).map((x,i)=>html`<div class="meta" style=${{display:'flex', justifyContent:'space-between', padding:'3px 0'}}><span>${i+1}. <b>${x.n}</b> ${x.team && p.q==='K' ? '· '+x.team : ''}</span><span>${f1(x.ppg)}</span></div>`)}</div>`)}
+    <p class="note">Ranked on last season's points a week in your league's scoring, pulled toward average when games are few. Kickers and defenses change a lot year to year, so a small gap isn't worth an early pick.</p></div>`; }
+
 function OnClock({B, taken, picks, nxt, eOf, scorer, forYou, onOpen}){
   const g1 = Math.max(0, nxt[0].no - picks.length - 1), g2 = nxt[1] ? nxt[1].no - nxt[0].no - 1 : null, g3 = nxt[2] ? nxt[2].no - nxt[1].no - 1 : null;
   const X = useMemo(()=>{ if(g2==null) return null; const pool = B.rows.filter(r=>!taken.has(r.k) && r.v>0 && r.pos!=='PK').sort((a,b)=>eOf(a)-eOf(b));
@@ -3503,16 +3560,7 @@ function Draft({M, players, cfg, setCfg, D, onOpen, now}){
         ${linked ? html`<${Seg} label="Drafted players" value=${hide?'hide':'show'} onChange=${v=>setHide(v==='hide')} opts=${[['hide','Hide drafted'],['show','Show all']]}/>` : null}
         ${(rosterRows.length || linked) ? html`<${Seg} label="Order" value=${sort} onChange=${setSort} opts=${[['board','Best available'],['you','Best for you']]}/>` : null}
       </div></div>` : null}
-    ${(()=>{ // kickers and defenses (Dec 27 2026): the board doesn't value them, so the helper keeps your last picks free for the
-      // K and DST spots your league starts, and tells you when it's time to take them
-      if(!linked || !slot || !dr || dr.status==='complete') return null; const rp = (S0.L && S0.L.league && S0.L.league.roster_positions) || [];
-      const need = {K:rp.filter(x=>x==='K').length, DEF:rp.filter(x=>x==='DEF').length}; if(!need.K && !need.DEF) return null;
-      const have = {K:0, DEF:0}; picks.forEach(p=>{ const q = p.metadata && p.metadata.position; if(p.picked_by===uid && have[q]!=null) have[q]++; });
-      const still = ['K','DEF'].flatMap(q=>Array(Math.max(0, need[q]-have[q])).fill(q)); if(!still.length) return null;
-      const lab = q => q==='DEF' ? 'defense' : 'kicker', left = nxt.length, now = left <= still.length, lastR = nxt.slice(-still.length).map(x=>x.r);
-      return html`<div class="panel" style=${now ? {borderColor:'var(--warn, #e0a030)'} : null}><h2>${now ? `Take your ${lab(still.includes('DEF') ? 'DEF' : 'K')} now` : 'Kicker and defense'}</h2>
-        <p class="sub">${now ? html`You have ${left} pick${left===1?'':'s'} left and still need ${still.map(lab).join(' and ')}. Take ${still.length===1 ? 'it' : 'them'} with ${left===1 ? 'this pick' : 'these picks'}: the best one left in Sleeper's list.` : html`You still need ${still.map(lab).join(' and ')}. Leave ${still.length===1 ? 'it' : 'them'} for your last ${still.length===1 ? 'pick' : still.length+' picks'} (round${lastR.length>1?'s':''} ${lastR.join(' and ')}). Kickers and defenses swing week to week and the ones left at the end score close to the ones taken earlier, so every pick before that goes to players the board values.`}</p>
-        <p class="note">The suggestions below cover QB, RB, WR and TE only.</p></div>`; })()}
+    ${linked && slot && dr && dr.status!=='complete' && nxt.length ? html`<${KDefPanel} dr=${dr} picks=${picks} nxt=${nxt} uid=${uid} L=${S0.L}/>` : null}
     ${linked && slot && nxt.length>=2 && dr.status!=='complete' && nxt[0].no - picks.length <= 24 ? html`<${OnClock} B=${B} taken=${taken} picks=${picks} nxt=${nxt} forYou=${true} onOpen=${onOpen}
         eOf=${(()=>{ const ix = k==='redraft' ? 2 : (cfg.sf || cfg.qb>=2 ? 0 : 1), mx = B.rows.reduce((a,r)=>Math.max(a, (r.ecr&&r.ecr[ix])||0), 0); return r => (r.ecr && r.ecr[ix]) || Math.max(mx+1, r.rank); })()}
         scorer=${xs=>{ const ros = [...rosterRows, ...xs], f = xs.length ? fitOn(ros) : fit; return r=>r.v*f(r); }}/>` : null}
