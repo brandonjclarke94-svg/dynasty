@@ -2618,6 +2618,17 @@ function findTrades(teams, me, c, mv, nowV, skip){
   const nT = teams.length, top = Math.ceil(nT/3), pr = val => { const L = teams.map(t=>lineup(t.rows, c, val).by), R = teams.map(()=>({}));
     POS.forEach(q=>teams.map((_,i)=>i).sort((a,b)=>L[b][q]-L[a][q]).forEach((i,j)=>R[i][q]=j+1)); return R; };
   const rkMe = pr(V)[me], rkMk = pr(V);
+  // Position need (Dec 27 2026). The board's value adds every player up the same, so a 5th WR counted as much as a 2nd RB.
+  // Here each position is valued as a group the way it plays: your starters there count in full (flex spots split about
+  // 45% RB, 45% WR, 10% TE), the first backup at 60% (bye weeks, injuries), and each one after that half the one before.
+  // So a trade that turns depth you can't start into a starter where you're thin scores well, and piling up a 4th or 5th
+  // player where you're already deep doesn't. Picks count in full (they become whatever you need).
+  const fx = c.flex||0, SL = {QB:(c.qb||1)+(c.sf?1:0), RB:(c.rb||2)+0.45*fx, WR:(c.wr||3)+0.45*fx, TE:(c.te||1)+0.1*fx};
+  const fitBy = rows => { const o = {}; POS.forEach(q=>{ const vs = rows.filter(r=>r.pos===q).map(r=>Math.max(0, r.v)).sort((a,b)=>b-a); let t = 0;
+      vs.forEach((v,k)=>{ const st = Math.max(0, Math.min(1, SL[q]-k)), bk = 0.6*Math.pow(0.5, Math.max(0, k - Math.ceil(SL[q]))); t += v*(st + (1-st)*bk); }); o[q] = t; }); return o; };
+  const fitTot = (rows, picks) => { const b = fitBy(rows); return POS.reduce((a,q)=>a+b[q], 0) + picks.reduce((a,r)=>a+Math.max(0, r.v), 0); };
+  const fitAll = teams.map(t=>fitBy(t.rows)), fitRank = (q, val, i) => 1 + fitAll.filter((f,j)=>j!==i && f[q] > val).length;
+  const myFit0 = fitTot(T.rows, T.picks||[]);
   const fits = (recv, sent, rk, after) => { const sq = new Set(sent.filter(r=>r.pos!=='PK').map(r=>r.pos));
     return recv.every(r=>r.pos==='PK' || sq.has(r.pos) || (rk[r.pos] > top && after.used.has(r))); };
   teams.forEach((t, ti)=>{ if(ti===me) return; const theirBase = lineup(t.rows, c, N), B = combos(pool(t)), tDir = dirOf(ti), tLam = lamOf(tDir);
@@ -2640,14 +2651,21 @@ function findTrades(teams, me, c, mv, nowV, skip){
       // overpaying at market prices: your side could fetch more elsewhere. Since the market shape (Nov 22) the board and the
       // market are about equally accurate, so a big overpay on the board's say-so alone isn't an edge: capped at 15%.
       if(theirMk > 0.15*Math.max(gM, rM)) continue;
-      const score = myGain - myCut + lam*myLine - 0.5*Math.max(0, theirMk - 0.05*Math.max(gM, rM)); if(score < 0.04*pkg || myGain - myCut + myLine <= 0) continue;
+      // value counts half as raw board value (what the players are worth on the market of your board) and half as fit (what
+      // they're worth on YOUR roster); you have to come out ahead on fit, and not lose real value to do it
+      const afterRows = [...T.rows.filter(r=>!gs.has(r)), ...get.filter(r=>r.pos!=='PK')], afterPk = [...(T.picks||[]).filter(r=>!gs.has(r)), ...get.filter(r=>r.pos==='PK')];
+      const fitGain = fitTot(afterRows, afterPk) - myFit0;
+      if(myGain < -0.03*pkg || fitGain - myCut <= 0) continue;
+      const score = 0.5*myGain + 0.5*fitGain - myCut + lam*myLine - 0.5*Math.max(0, theirMk - 0.05*Math.max(gM, rM)); if(score < 0.04*pkg || myGain - myCut + myLine <= 0) continue;
+      const fb = fitBy(afterRows), fitPos = POS.map(q=>({q, d: fb[q]-fitAll[me][q], r0: fitRank(q, fitAll[me][q], me), r1: fitRank(q, fb[q], me)}));
       if(skip && (skip.has(dealKey(t.rid, give, get)) || (skip.near && skip.near.has(t.rid+'|'+get.map(r=>r.k).sort().join(',')) && gM < 1.1*skip.near.get(t.rid+'|'+get.map(r=>r.k).sort().join(','))))) continue;   // turned down: snoozed
-      out.push({ti, give, get, myGain, myLine, theirMk, theirLine, score, myCut, theirCut, tDir, gB, rB, gM, rM, myBy:[myBase.by, mine2.by], theirBy:[theirBase.by, their2.by], rkMe, rkThem:rkMk[ti], nT}); } });
+      out.push({ti, give, get, fitGain, fitPos, myGain, myLine, theirMk, theirLine, score, myCut, theirCut, tDir, gB, rB, gM, rM, myBy:[myBase.by, mine2.by], theirBy:[theirBase.by, their2.by], rkMe, rkThem:rkMk[ti], nT}); } });
   out.sort((a,b)=>b.score-a.score);
   const per = {}, gotK = {}, gaveK = {}, pick = [];
   for(const x of out){ if(pick.length>=12) break; if((per[x.ti]||0)>=2) continue;
     if(x.get.some(r=>gotK[r.k])) continue; if(x.give.some(r=>(gaveK[r.k]||0)>=2)) continue;
     pick.push(x); per[x.ti] = (per[x.ti]||0)+1; x.get.forEach(r=>gotK[r.k]=1); x.give.forEach(r=>gaveK[r.k]=(gaveK[r.k]||0)+1); }
+  pick.groups = POS.map(q=>({q, r: fitRank(q, fitAll[me][q], me)}));   // where each of your position groups ranks in the league
   return pick; }
 // one line of why, per player: where the board and the experts disagree
 function whyLine(r, side, mv){ const pr = mv && mv.rank(r); if(r.pos==='PK' || !pr || !r.prank) return null; const lb = mv.label==='Public' ? 'public' : 'experts';
@@ -2969,7 +2987,7 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
       <details class="note"><summary>How it works</summary><p class="note" style=${{margin:"6px 0 0"}}>Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that help you and that the other manager should accept at ${mv.lg ? 'your league\'s prices' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc)' : 'expert prices'}.</p><details class="more"><summary>How it works</summary><p class="sub">Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that raise your value on this board or your starting lineup, which the other manager should see as fair or better at ${mv.lg ? 'your league\'s prices (FantasyCalc, adjusted by the trades your leaguemates have actually made)' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc, from real dynasty trades)' : 'expert-consensus prices'}. That gap, where the board likes a player more than the market, is where the edge is. Deals respect roster fit: neither team takes on a position it's already loaded at (top third of the league) unless it sends one back, and anyone added there has to start. "Your starters" is this season's lineup (rest-of-season values). Each manager is read by where his team stands: contenders (top third) care about points now, rebuilders (bottom third) about long-term value, and won't take on an older package. One star counts for more than two lesser players adding up to the same value, and a team that has to cut someone to fit a 2-for-1 pays for that roster spot.</p></details></details>
 </div>
     ${!res || res.key!==key ? html`<div class="panel empty"><b>Looking through ${teams.length-1} rosters</b><span>Checking a few thousand packages.</span></div>`
-      : redLock ? null : !res.list.length ? html`<div class="panel empty"><b>No clear wins right now</b><span>Nothing passed both tests: better for you on this board and fair to them at market prices. Try another team direction.</span></div>`
+      : redLock ? null : html`${res.list.groups ? html`<div class="panel"><span class="eyebrow">Your position groups (starters + depth, this board)</span><div class="meta" style=${{display:'flex', gap:'14px', flexWrap:'wrap', marginTop:'4px'}}>${res.list.groups.map(g=>html`<span key=${g.q}><${PosTag} p=${g.q}/> <b class=${g.r > Math.ceil(teams.length/2) ? 'dn' : g.r <= Math.ceil(teams.length/3) ? 'up' : ''}>${ordn(g.r)}</b></span>`)}</div><p class="note">Of ${teams.length}. The finder favours deals that lift your weakest groups, using depth you can't start, as long as you still come out ahead in value.</p></div>` : null}${!res.list.length ? html`<div class="panel empty"><b>No clear wins right now</b><span>Nothing passed both tests: better for you on this board and fair to them at market prices. Try another team direction.</span></div>`
       : res.list.map((x,i)=>{ const t = teams[x.ti], why = [...x.get.map(r=>whyLine(r,'get',mv)), ...x.give.map(r=>whyLine(r,'give',mv))].filter(Boolean);
         const pg = POS.map(q=>[q, x.myBy[1][q]-x.myBy[0][q]]).sort((a,b)=>b[1]-a[1])[0], tg = POS.map(q=>[q, x.theirBy[1][q]-x.theirBy[0][q]]).sort((a,b)=>b[1]-a[1])[0];
         const hcs = x.get.map(r=>[r, handcuffOf(r, teams[me].rows)]).filter(([,s])=>s);
@@ -2980,11 +2998,14 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
           <div class="tfstats"><div><span>Your value</span><b class=${'mono '+(x.myGain>=0?'up':'dn')}>${x.myGain>=0?'+':''}${fmt(x.myGain)}</b></div><div><span>Your starters</span><b class=${'mono '+(x.myLine>=0.5?'up':x.myLine<=-0.5?'dn':'')}>${x.myLine>=0?'+':''}${fmt(x.myLine)}</b></div><div><span>Market says</span><b class="mono">${Math.abs(x.theirMk)<0.04*Math.max(x.gM,x.rM)?'Even':(x.theirMk>0?'Them +':'You +')+fmt(100*Math.abs(x.theirMk)/Math.max(1,x.gM,x.rM),0)+'%'}</b></div>${(()=>{ if(M.redraft) return null; const ny = L2 => L2.reduce((a,r)=>{ const z = nextYear(r, M.season, M); return a + Math.max(0,r.v)*(z ? z.rel : 1); },0), d = ny(x.get) - ny(x.give);
             return html`<div title="Both sides as they're likely to be valued next August, relative to a typical player"><span>In a year</span><b class=${'mono '+(d>=0?'up':'dn')}>${d>=0?'+':''}${fmt(d)}</b></div>`; })()}</div>
           <ul class="why">${fitLines(x).map(w=>html`<li key=${'f'+w}><b>${w}</b></li>`)}${why.map(w=>html`<li key=${w}>${w}</li>`)}${hcs.map(([r,s])=>html`<li key=${'hc'+r.k}>${r.n} handcuffs your ${s.n}: insurance if he gets hurt.</li>`)}
+            ${(()=>{ if(!x.fitPos) return null; const up = x.fitPos.filter(f=>f.d > 0.5).sort((a,b)=>(b.r0-b.r1)-(a.r0-a.r1) || b.d-a.d)[0], dn = x.fitPos.filter(f=>f.d < -0.5 && f.r1 > f.r0).sort((a,b)=>(b.r1-b.r0)-(a.r1-a.r0))[0];
+              if(!up) return null; const weak = up.r0 > Math.ceil(x.nT/2);
+              return html`<li><b>${weak ? 'Fixes a weak spot' : 'Builds a strength'}: your ${up.q} group goes from ${ordn(up.r0)} to ${ordn(up.r1)} of ${x.nT}${dn ? `; ${dn.q} drops ${ordn(dn.r0)} to ${ordn(dn.r1)}` : ''}.</b>${x.fitGain > x.myGain + 0.5 ? ` It's worth more on your roster than its raw value says (+${fmt(x.fitGain)} vs ${x.myGain>=0?'+':''}${fmt(x.myGain)}), because what you send is depth you can't start.` : ''}</li>`; })()}
             ${x.myLine>=0.5 && pg[1]>0.5 ? html`<li>${x.rkMe[pg[0]] > Math.ceil(x.nT/3) ? 'Fills a need' : 'Upgrades a strength'}: your ${pg[0]} starters rank ${ordn(x.rkMe[pg[0]])} of ${x.nT}, and this adds ${fmt(pg[1])}.</li>` : null}
             ${tg[1]>0.5 ? html`<li>Why they'd say yes: their ${tg[0]} starters rank ${ordn(x.rkThem[tg[0]])} of ${x.nT} and this upgrades them${x.theirMk>=0.04*Math.max(x.gM,x.rM)?', and they win the trade at market prices':''}.</li>` : x.theirMk>=0.04*Math.max(x.gM,x.rM) ? html`<li>Why they'd say yes: at market prices they come out ahead.</li>` : null}
             ${x.tDir==='rebuild' ? html`<li>${t.name} reads as rebuilding (bottom third on this season's outlook, and not strong for the seasons after), so they'd rather have youth and picks than points now: this package isn't older than what they send.</li>` : x.tDir==='win' && x.theirLine>0.5 ? html`<li>${t.name} is in the top third and chasing a title: points this season matter most to them.</li>` : null}
             ${x.myCut>0.5 ? html`<li>Roster: you'd have to drop a player worth about ${fmt(x.myCut)} to fit everyone (counted).</li>` : null}
-            ${x.theirCut>0.5 ? html`<li>Roster: they'd have to drop a player worth about ${fmt(x.theirCut)} (counted against the deal for them).</li>` : null}</ul></div>`; })}
+            ${x.theirCut>0.5 ? html`<li>Roster: they'd have to drop a player worth about ${fmt(x.theirCut)} (counted against the deal for them).</li>` : null}</ul></div>`; })}`}
     ${sz.length ? html`<details class="panel"><summary><b>Turned down (${sz.length})</b> <span class="note">hidden for ${SNOOZE_DAYS/7} weeks, then shown again only if they still qualify</span></summary>
       <ul class="why" style=${{marginTop:8}}>${sz.slice().sort((a,b)=>b.at-a.at).map(e=>html`<li key=${e.key}><b>${e.with}</b> ${e.why==='countered' ? 'countered' : 'said no'}: you send ${e.give.join(' + ')}, get ${e.get.join(' + ')}. <span class="note">Back ${new Date(e.at + SNOOZE_DAYS*864e5).toLocaleDateString(undefined, {month:'short', day:'numeric'})}.</span> <button class="lnk" onClick=${()=>unsnooze(e.key)}>Show again now</button></li>`)}</ul></details>` : null}`;
 }
