@@ -2598,7 +2598,10 @@ function dealKey(partnerRid, give, get){ return partnerRid+'|'+give.map(r=>r.k).
 function snoozeGet(lid){ const a = lsGet('dvb.snooze') || {}, now = Date.now(), L = (a[lid]||[]).filter(x=>now - x.at < SNOOZE_DAYS*864e5); return L; }
 function snoozeSkip(L){ const s = new Set(L.map(x=>x.key)); s.near = new Map(L.filter(x=>x.near && x.gM!=null).map(x=>[x.near, Math.max(x.gM, 0)])); return s; }
 function snoozeSet(lid, L){ const a = lsGet('dvb.snooze') || {}; a[lid] = L; lsSet('dvb.snooze', a); }
-function findTrades(teams, me, c, mv, nowV, skip){
+// opt (Dec 28 2026, "they asked about my player"): {ti, must} = only team ti, and every deal includes your player/pick `must`.
+// Same rules as the finder; deals that pay full value but don't improve your roster on fit are kept and flagged (weak) so you
+// still see the best price, ranked after the ones that help you.
+function findTrades(teams, me, c, mv, nowV, skip, opt){
   const star = c.star, lam = ({win:1, neutral:0.5, rebuild:0.15})[c.mode] ?? 0.5, V = r => r.v;
   // "Your starters" = this season: the points each starter is still expected to add above replacement (the redraft board, in
   // dynasty units). Contenders trade for points this year; a dynasty value ladder would credit a rookie who sits.
@@ -2622,7 +2625,10 @@ function findTrades(teams, me, c, mv, nowV, skip){
   const E = (xs, f) => Math.pow(xs.reduce((a,r)=>a+tradeVal(f(r), star), 0), 1/star);
   const pool = t => [...t.rows, ...t.picks].filter(r=>r.v>=2).sort((a,b)=>b.v-a.v).slice(0, 22);
   const combos = A => { const o = A.map(x=>[x]); for(let i=0;i<A.length;i++) for(let j=i+1;j<A.length;j++) o.push([A[i], A[j]]); return o; };
-  const T = teams[me], myBase = lineup(T.rows, c, N), A = combos(pool(T)), out = [];
+  const T = teams[me], myBase = lineup(T.rows, c, N), out = [];
+  let A = combos(pool(T));
+  if(opt){ const Y = [...T.rows, ...(T.picks||[])].find(r=>r.k===opt.must); if(!Y) return Object.assign([], {groups:[]});
+    A = [[Y], ...pool(T).filter(r=>r!==Y).map(r=>[Y, r])]; }
   const wAge = xs => { const w = xs.reduce((a,r)=>a+r.v,0); return w>0 ? xs.reduce((a,r)=>a+r.v*(r.pos==='PK' ? 21 : (r.ageNow||25)),0)/w : 25; };
   // positional fit: each team's starters at each position, ranked across the league (you on the board, them at market prices).
   // A team only takes on a position it isn't sending back if it isn't already loaded there (top third) and the new player starts.
@@ -2642,8 +2648,9 @@ function findTrades(teams, me, c, mv, nowV, skip){
   const myFit0 = fitTot(T.rows, T.picks||[]);
   const fits = (recv, sent, rk, after) => { const sq = new Set(sent.filter(r=>r.pos!=='PK').map(r=>r.pos));
     return recv.every(r=>r.pos==='PK' || sq.has(r.pos) || (rk[r.pos] > top && after.used.has(r))); };
-  teams.forEach((t, ti)=>{ if(ti===me) return; const theirBase = lineup(t.rows, c, N), B = combos(pool(t)), tDir = dirOf(ti), tLam = lamOf(tDir);
-    for(const give of A) for(const get of B){ if(give.length + get.length > 3) continue;
+  teams.forEach((t, ti)=>{ if(ti===me || (opt && ti!==opt.ti)) return; const theirBase = lineup(t.rows, c, N), tDir = dirOf(ti), tLam = lamOf(tDir);
+    let B = combos(pool(t)); if(opt){ const P = pool(t); for(let i=0;i<P.length;i++) for(let j=i+1;j<P.length;j++) for(let k=j+1;k<P.length;k++) B.push([P[i], P[j], P[k]]); }
+    for(const give of A) for(const get of B){ if(give.length + get.length > (opt ? 4 : 3)) continue;
       const gB = E(give, V), rB = E(get, V), pkg = Math.max(gB, rB), myGain = rB - gB; if(myGain < -0.06*pkg) continue;
       const gM = E(give, mv), rM = E(get, mv), theirMk = gM - rM; if(theirMk < -0.05*Math.max(gM, rM)) continue;
       const gs = new Set(give), rs = new Set(get);
@@ -2666,12 +2673,16 @@ function findTrades(teams, me, c, mv, nowV, skip){
       // they're worth on YOUR roster); you have to come out ahead on fit, and not lose real value to do it
       const afterRows = [...T.rows.filter(r=>!gs.has(r)), ...get.filter(r=>r.pos!=='PK')], afterPk = [...(T.picks||[]).filter(r=>!gs.has(r)), ...get.filter(r=>r.pos==='PK')];
       const fitGain = fitTot(afterRows, afterPk) - myFit0;
-      if(myGain < -0.03*pkg || fitGain - myCut <= 0) continue;
-      const score = 0.5*myGain + 0.5*fitGain - myCut + lam*myLine - 0.5*Math.max(0, theirMk - 0.05*Math.max(gM, rM)); if(score < 0.04*pkg || myGain - myCut + myLine <= 0) continue;
+      let weak = false;
+      if(myGain < -0.03*pkg || fitGain - myCut <= 0){ if(!opt || myGain - myCut < 0) continue; weak = true; }
+      const score = 0.5*myGain + 0.5*fitGain - myCut + lam*myLine - 0.5*Math.max(0, theirMk - 0.05*Math.max(gM, rM));
+      if(score < 0.04*pkg || myGain - myCut + myLine <= 0){ if(!opt || myGain - myCut < 0) continue; weak = true; }
       const fb = fitBy(afterRows), fitPos = POS.map(q=>({q, d: fb[q]-fitAll[me][q], r0: fitRank(q, fitAll[me][q], me), r1: fitRank(q, fb[q], me)}));
       if(skip && (skip.has(dealKey(t.rid, give, get)) || (skip.near && skip.near.has(t.rid+'|'+get.map(r=>r.k).sort().join(',')) && gM < 1.1*skip.near.get(t.rid+'|'+get.map(r=>r.k).sort().join(','))))) continue;   // turned down: snoozed
-      out.push({ti, give, get, fitGain, fitPos, myGain, myLine, theirMk, theirLine, score, myCut, theirCut, tDir, gB, rB, gM, rM, myBy:[myBase.by, mine2.by], theirBy:[theirBase.by, their2.by], rkMe, rkThem:rkMk[ti], nT}); } });
-  out.sort((a,b)=>b.score-a.score);
+      out.push({ti, weak, give, get, fitGain, fitPos, myGain, myLine, theirMk, theirLine, score, myCut, theirCut, tDir, gB, rB, gM, rM, myBy:[myBase.by, mine2.by], theirBy:[theirBase.by, their2.by], rkMe, rkThem:rkMk[ti], nT}); } });
+  out.sort((a,b)=>(a.weak - b.weak) || b.score-a.score);
+  if(opt){ const seen = new Set(), o = []; for(const x of out){ const big = Math.max(x.gB, x.rB)*0.12, g = x.get.filter(r=>r.v>=big).map(r=>r.k).sort().join(','); if(seen.has(g)) continue;   /* same main pieces back, only a small add-on differs: show the best one */ seen.add(g); o.push(x); if(o.length>=6) break; }
+    o.groups = POS.map(q=>({q, r: fitRank(q, fitAll[me][q], me)})); return o; }
   const per = {}, gotK = {}, gaveK = {}, pick = [];
   for(const x of out){ if(pick.length>=12) break; if((per[x.ti]||0)>=2) continue;
     if(x.get.some(r=>gotK[r.k])) continue; if(x.give.some(r=>(gaveK[r.k]||0)>=2)) continue;
@@ -2989,17 +3000,7 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
   const key = teams.map(t=>t.rid+':'+t.rows.length).join(',')+'|'+me+'|'+cfg.mode+'|'+mv.src+'|'+JSON.stringify(mv.lg||0)+'|'+M.rows.length+'|'+(M.rows[0]&&M.rows[0].v)+'|'+(tnv?1:0)+'|'+sz.length;
   const redLock = !!(M.redraft && tradesLocked(L));
   useEffect(()=>{ setRes(null); if(redLock){ setRes({key, list:[]}); return; } const t = setTimeout(()=>{ try{ setRes({key, list:findTrades(teams, me, M.cfg, mv, tnv, skip)}); }catch(e){ console.error(e); setRes({key, list:[]}); } }, 30); return ()=>clearTimeout(t); }, [key]);
-  const T = teams[me];
-  return html`<div class="panel"><h2>Trade finder</h2>
-      <p class="sub">Deals that help you on this board and that the other manager should accept at market prices.</p>
-      ${redLock ? html`<p class="note warnt">Trades are closed for the season in this league, and redraft rosters reset after it, so there are no deals to set up. Waivers are where you can still improve.</p>` : null}
-      ${!tnv && nowV ? html`<p class="note">Trades are locked in this league until the season ends, so these are offseason deals: both starting lineups are judged on dynasty values, not on what's left of this season.</p>` : null}
-      ${R && modeFor && (cfg.mode||'neutral')!==modeFor ? html`<p class="note warnt">The Team report reads your team as ${RPT_LAB[R.mine.dir]}, but your direction is set to ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[cfg.mode||'neutral']}. <button class="lnk" onClick=${()=>setCfg({...cfg, mode:modeFor})}>Use ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[modeFor]}</button></p>` : null}
-      <details class="note"><summary>How it works</summary><p class="note" style=${{margin:"6px 0 0"}}>Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that help you and that the other manager should accept at ${mv.lg ? 'your league\'s prices' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc)' : 'expert prices'}.</p><details class="more"><summary>How it works</summary><p class="sub">Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that raise your value on this board or your starting lineup, which the other manager should see as fair or better at ${mv.lg ? 'your league\'s prices (FantasyCalc, adjusted by the trades your leaguemates have actually made)' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc, from real dynasty trades)' : 'expert-consensus prices'}. That gap, where the board likes a player more than the market, is where the edge is. Deals respect roster fit: neither team takes on a position it's already loaded at (top third of the league) unless it sends one back, and anyone added there has to start. "Your starters" is this season's lineup (rest-of-season values). Each manager is read by where his team stands: contenders (top third) care about points now, rebuilders (bottom third) about long-term value, and won't take on an older package. One star counts for more than two lesser players adding up to the same value, and a team that has to cut someone to fit a 2-for-1 pays for that roster spot.</p></details></details>
-</div>
-    ${!res || res.key!==key ? html`<div class="panel empty"><b>Looking through ${teams.length-1} rosters</b><span>Checking a few thousand packages.</span></div>`
-      : redLock ? null : html`${res.list.groups ? html`<div class="panel"><span class="eyebrow">Your position groups (starters + depth, this board)</span><div class="meta" style=${{display:'flex', gap:'14px', flexWrap:'wrap', marginTop:'4px'}}>${res.list.groups.map(g=>html`<span key=${g.q}><${PosTag} p=${g.q}/> <b class=${g.r > Math.ceil(teams.length/2) ? 'dn' : g.r <= Math.ceil(teams.length/3) ? 'up' : ''}>${ordn(g.r)}</b></span>`)}</div><p class="note">Of ${teams.length}. The finder favours deals that lift your weakest groups, using depth you can't start, as long as you still come out ahead in value.</p></div>` : null}${!res.list.length ? html`<div class="panel empty"><b>No clear wins right now</b><span>Nothing passed both tests: better for you on this board and fair to them at market prices. Try another team direction.</span></div>`
-      : res.list.map((x,i)=>{ const t = teams[x.ti], why = [...x.get.map(r=>whyLine(r,'get',mv)), ...x.give.map(r=>whyLine(r,'give',mv))].filter(Boolean);
+  const card = (x,i)=>{ const t = teams[x.ti], why = [...x.get.map(r=>whyLine(r,'get',mv)), ...x.give.map(r=>whyLine(r,'give',mv))].filter(Boolean);
         const pg = POS.map(q=>[q, x.myBy[1][q]-x.myBy[0][q]]).sort((a,b)=>b[1]-a[1])[0], tg = POS.map(q=>[q, x.theirBy[1][q]-x.theirBy[0][q]]).sort((a,b)=>b[1]-a[1])[0];
         const hcs = x.get.map(r=>[r, handcuffOf(r, teams[me].rows)]).filter(([,s])=>s);
         const li = r => html`<li key=${r.k}>${r.pos==='PK' ? html`<span class="pos PK">PK</span>` : html`<${PosTag} p=${r.pos}/>`} ${r.n}<span class="mono">${fmtV(r.v)}</span></li>`;
@@ -3016,7 +3017,33 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
             ${tg[1]>0.5 ? html`<li>Why they'd say yes: their ${tg[0]} starters rank ${ordn(x.rkThem[tg[0]])} of ${x.nT} and this upgrades them${x.theirMk>=0.04*Math.max(x.gM,x.rM)?', and they win the trade at market prices':''}.</li>` : x.theirMk>=0.04*Math.max(x.gM,x.rM) ? html`<li>Why they'd say yes: at market prices they come out ahead.</li>` : null}
             ${x.tDir==='rebuild' ? html`<li>${t.name} reads as rebuilding (bottom third on this season's outlook, and not strong for the seasons after), so they'd rather have youth and picks than points now: this package isn't older than what they send.</li>` : x.tDir==='win' && x.theirLine>0.5 ? html`<li>${t.name} is in the top third and chasing a title: points this season matter most to them.</li>` : null}
             ${x.myCut>0.5 ? html`<li>Roster: you'd have to drop a player worth about ${fmt(x.myCut)} to fit everyone (counted).</li>` : null}
-            ${x.theirCut>0.5 ? html`<li>Roster: they'd have to drop a player worth about ${fmt(x.theirCut)} (counted against the deal for them).</li>` : null}</ul></div>`; })}`}
+            ${x.theirCut>0.5 ? html`<li>Roster: they'd have to drop a player worth about ${fmt(x.theirCut)} (counted against the deal for them).</li>` : null}</ul></div>`; };
+  // "They asked about my player": build the counter with the same rules, for one team and one of your players
+  const [askT, setAskT] = useState(''), [askK, setAskK] = useState(''), [ask, setAsk] = useState(null);
+  const askKey = askT+'|'+askK+'|'+key;
+  useEffect(()=>{ setAsk(null); if(askT==='' || !askK) return; const h = setTimeout(()=>{ try{ setAsk({k:askKey, list:findTrades(teams, me, M.cfg, mv, tnv, null, {ti:+askT, must:askK})}); }catch(e){ console.error(e); setAsk({k:askKey, list:[]}); } }, 30); return ()=>clearTimeout(h); }, [askKey]);
+  const mineOpts = [...teams[me].rows, ...(teams[me].picks||[])].filter(r=>r.v>0).sort((a,b)=>b.v-a.v);
+  const askPanel = redLock ? null : html`<div class="panel"><h2>They asked about one of your players</h2>
+      <p class="sub">Pick the team and the player they want. This builds what to ask for back, with the same rules as the ideas below: it has to help you and they should accept it at market prices.</p>
+      <div style=${{display:'flex', gap:'8px', flexWrap:'wrap'}}>
+        <select value=${askT} onChange=${e=>setAskT(e.target.value)} style=${{flex:'1 1 140px', minHeight:'44px'}}><option value="">Team asking…</option>${teams.map((t,i)=>i===me ? null : html`<option key=${i} value=${i}>${t.name}</option>`)}</select>
+        <select value=${askK} onChange=${e=>setAskK(e.target.value)} style=${{flex:'1 1 160px', minHeight:'44px'}}><option value="">Player they want…</option>${mineOpts.map(r=>html`<option key=${r.k} value=${r.k}>${r.pos==='PK' ? '' : r.pos+' '}${r.n} (${fmtV(r.v)})</option>`)}</select></div>
+      ${askT==='' || !askK ? null : !ask || ask.k!==askKey ? html`<p class="note">Building counters…</p>`
+        : !ask.list.length ? html`<p class="note"><b>No counter works.</b> Nothing ${teams[+askT].name} has adds up to his value for you without leaving one of you short at a position. Keep him, or ask them what they had in mind.</p>`
+        : html`${ask.list[0].weak ? html`<p class="note warnt">Nothing they have makes your roster better for him. The deals below pay you full value, so they only make sense if you want to move him.</p>` : html`<p class="note">Best first. ${ask.list.some(x=>x.weak) ? 'The ones marked "Value only" pay full price but don\'t improve your roster.' : ''}</p>`}
+          ${ask.list.map((x,i)=>html`<div key=${'a'+i}>${x.weak && !ask.list[0].weak ? html`<span class="eyebrow">Value only</span>` : null}${card(x,i)}</div>`)}`}
+    </div>`;
+  const T = teams[me];
+  return html`${askPanel}<div class="panel"><h2>Trade finder</h2>
+      <p class="sub">Deals that help you on this board and that the other manager should accept at market prices.</p>
+      ${redLock ? html`<p class="note warnt">Trades are closed for the season in this league, and redraft rosters reset after it, so there are no deals to set up. Waivers are where you can still improve.</p>` : null}
+      ${!tnv && nowV ? html`<p class="note">Trades are locked in this league until the season ends, so these are offseason deals: both starting lineups are judged on dynasty values, not on what's left of this season.</p>` : null}
+      ${R && modeFor && (cfg.mode||'neutral')!==modeFor ? html`<p class="note warnt">The Team report reads your team as ${RPT_LAB[R.mine.dir]}, but your direction is set to ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[cfg.mode||'neutral']}. <button class="lnk" onClick=${()=>setCfg({...cfg, mode:modeFor})}>Use ${{win:'Win now', neutral:'Neutral', rebuild:'Rebuild'}[modeFor]}</button></p>` : null}
+      <details class="note"><summary>How it works</summary><p class="note" style=${{margin:"6px 0 0"}}>Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that help you and that the other manager should accept at ${mv.lg ? 'your league\'s prices' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc)' : 'expert prices'}.</p><details class="more"><summary>How it works</summary><p class="sub">Searches every roster for 1-for-1, 2-for-1 and 1-for-2 deals that raise your value on this board or your starting lineup, which the other manager should see as fair or better at ${mv.lg ? 'your league\'s prices (FantasyCalc, adjusted by the trades your leaguemates have actually made)' : mv.src==='FantasyCalc' ? 'public trade values (FantasyCalc, from real dynasty trades)' : 'expert-consensus prices'}. That gap, where the board likes a player more than the market, is where the edge is. Deals respect roster fit: neither team takes on a position it's already loaded at (top third of the league) unless it sends one back, and anyone added there has to start. "Your starters" is this season's lineup (rest-of-season values). Each manager is read by where his team stands: contenders (top third) care about points now, rebuilders (bottom third) about long-term value, and won't take on an older package. One star counts for more than two lesser players adding up to the same value, and a team that has to cut someone to fit a 2-for-1 pays for that roster spot.</p></details></details>
+</div>
+    ${!res || res.key!==key ? html`<div class="panel empty"><b>Looking through ${teams.length-1} rosters</b><span>Checking a few thousand packages.</span></div>`
+      : redLock ? null : html`${res.list.groups ? html`<div class="panel"><span class="eyebrow">Your position groups (starters + depth, this board)</span><div class="meta" style=${{display:'flex', gap:'14px', flexWrap:'wrap', marginTop:'4px'}}>${res.list.groups.map(g=>html`<span key=${g.q}><${PosTag} p=${g.q}/> <b class=${g.r > Math.ceil(teams.length/2) ? 'dn' : g.r <= Math.ceil(teams.length/3) ? 'up' : ''}>${ordn(g.r)}</b></span>`)}</div><p class="note">Of ${teams.length}. The finder favours deals that lift your weakest groups, using depth you can't start, as long as you still come out ahead in value.</p></div>` : null}${!res.list.length ? html`<div class="panel empty"><b>No clear wins right now</b><span>Nothing passed both tests: better for you on this board and fair to them at market prices. Try another team direction.</span></div>`
+      : res.list.map(card)}`}
     ${sz.length ? html`<details class="panel"><summary><b>Turned down (${sz.length})</b> <span class="note">hidden for ${SNOOZE_DAYS/7} weeks, then shown again only if they still qualify</span></summary>
       <ul class="why" style=${{marginTop:8}}>${sz.slice().sort((a,b)=>b.at-a.at).map(e=>html`<li key=${e.key}><b>${e.with}</b> ${e.why==='countered' ? 'countered' : 'said no'}: you send ${e.give.join(' + ')}, get ${e.get.join(' + ')}. <span class="note">Back ${new Date(e.at + SNOOZE_DAYS*864e5).toLocaleDateString(undefined, {month:'short', day:'numeric'})}.</span> <button class="lnk" onClick=${()=>unsnooze(e.key)}>Show again now</button></li>`)}</ul></details>` : null}`;
 }
