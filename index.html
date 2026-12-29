@@ -2373,6 +2373,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
     <${SheetHead} r=${r} M=${M} onClose=${onClose} starred=${starred} onStar=${onStar} onCompare=${onCompare} sub=${r.tier===99?'depth':'tier '+r.tier}/>
     <${Verdict} r=${r} M=${M}/>
     <${NextYearLine} r=${r} M=${M}/>
+    <${ReactLine} r=${r} M=${M}/>
     <${DraftComps} r=${r} M=${M}/>
     <p class="note">${fmtSummary(M.cfg)} · ${r.dp ? 'drafted pick '+r.dp : 'draft slot unknown'}${r.pubPos ? ` · FantasyCalc price ${fmtV(r.pubV)}` : ''}</p>
     ${st.ret ? html`<p class="mktnote below">${st.ret>=1 ? 'Retired' : 'Retirement news'}: ${r.ovr && r.ovr.note ? r.ovr.note : ''}. Out for the rest of this season; his value keeps only the ${fmt(100*(1-Math.min(1,st.ret)),0)}% chance he plays again${st.ret<1 ? ' (young players who walk away usually stay retired, but some come back)' : ''}.</p>` : null}
@@ -2582,6 +2583,45 @@ function nextYear(r, season, M){
   let lg = 0; const why = [];
   const T = nyvTable(); parts.forEach(([k, lab])=>{ const e = T[k]||0; lg += e; if(lab && Math.abs(e) >= 0.05) why.push(`${lab} ${e>0 ? 'usually hold up better' : 'usually lose more'} (${e>0?'+':'−'}${Math.round(100*Math.abs(Math.exp(e)-1))}%)`); });
   return {rel:Math.exp(lg), why}; }
+// Reaction windows (Dec 29 2026). After one big or bad game the trade market moves a player's price; was the move the right
+// size? Test, 2021-25 (8,747 player-weeks): at the same expert rank before the game, how much one game's points above or
+// below his season average predicted his points per game the rest of that season and the next season, turned into how far
+// his position rank should move per point (log rank). Next season (dynasty): QB .0057, RB .0181, WR .0040, TE .0127;
+// rest of this season: QB .0141, RB .0199, WR .0109, TE .0179. The market (FantasyCalc, weeks 11-15 of 2026) moved
+// QB .0028, RB .0091, WR .0072, TE .0114 per point: too little for running backs (a big game usually means more work),
+// about twice too much for receivers (receiver games are noisy), about right for QB and TE. Experts barely move (.001).
+// A window opens for 10 days after a game 8+ points off his average when the market's move misses the right one by 5%+.
+const RX_K = {next:{QB:.0057, RB:.0181, WR:.0040, TE:.0127}, rest:{QB:.0141, RB:.0199, WR:.0109, TE:.0179}};
+const RX_G = {mk:null, sched:null, inj:null};
+function reactWindow(r, M){ const MK = RX_G.mk, SC = RX_G.sched;
+  if(!M || M.redraft || !r || r.pos==='PK' || !r.p || !r.p.wk || !MK || !MK.fc || !SC || !SC.games || +SC.season !== +M.season) return null;
+  const c = M.cfg, G = Object.entries(r.p.wk).map(([w,a])=>({w:+w, l:wkLine(a)})).filter(x=>x.l && x.l.g>0).sort((a,b)=>a.w-b.w);
+  if(G.length < 4) return null; const pts = G.map(x=>wkPts(x.l, r.pos, c)), last = G[G.length-1], game = pts[pts.length-1];
+  // not a game he got hurt in or left: no current injury entry, and his usage (passes/3 + carries + targets) at least 60% of usual
+  const inj = RX_G.inj && RX_G.inj[r.k]; if(inj && (inj.games||0) > 0) return null;
+  const use = l => (l.att||0)/3 + (l.car||0) + (l.tg||0), uB = G.slice(0,-1).reduce((a,x)=>a+use(x.l),0)/(G.length-1);
+  if(game < pts.slice(0,-1).reduce((a,v)=>a+v,0)/(pts.length-1) && use(last.l) < 0.6*uB) return null;
+  const base = pts.slice(0,-1).reduce((a,v)=>a+v,0)/(pts.length-1), dev = game - base; if(Math.abs(dev) < 8) return null;
+  const tm = r.team==='LAR' ? 'LA' : r.team, gm = SC.games.find(g=>g[0]===last.w && (g[2]===tm || g[3]===tm)); if(!gm) return null;
+  const day = Date.parse(gm[1]+'T12:00:00Z'), now = Date.now(); if(!(now > day) || now - day > 10*864e5) return null;
+  const D = MK.fc.dates || [], half = (c.sf || c.qb>=2) ? 0 : 1, a = (MK.fc.rows||{})[r.k]; if(!a || !D.length) return null;
+  const at = i => a[i + half*D.length] || 0; let bi = -1, ai = -1;
+  D.forEach((d,i)=>{ const t = Date.parse(d+'T12:00:00Z'); if(t < day) bi = i; if(t >= day + 2*864e5 && at(i)) ai = i; });
+  if(bi < 0 || ai < 0 || !at(bi) || at(bi) < 6 || at(bi) > 80) return null;   // the top few can barely move in rank, so rank change can't tell
+  const k = c.mode==='win' ? (RX_K.next[r.pos] + RX_K.rest[r.pos])/2 : RX_K.next[r.pos];
+  const m = Math.log(at(ai)) - Math.log(at(bi)), right = -k*Math.max(-15, Math.min(15, dev)), gap = m - right;   /* capped at 15 points: few games in the test were further out, so the line isn't trusted past that */ if(Math.abs(gap) < 0.05) return null;
+  const kind = dev > 0 ? (gap < 0 ? 'sell' : 'hold') : (gap > 0 ? 'buy' : 'wait');
+  const pct = x => Math.round(100*(Math.exp(-x)-1));
+  return {kind, dev, game, base, w:last.w, r0:at(bi), r1:at(ai), mPct:pct(m), rPct:pct(right), days:Math.round((now-day)/864e5)}; }
+const RX_LAB = {sell:'Sell window', hold:"Buy, don't sell", buy:'Buy-low window', wait:"Don't buy the dip"};
+function rxText(x, r){ const f = n => (n>0?'+':n<0?'−':'')+Math.abs(n)+'%';
+  const what = `Week ${x.w}: ${x.game.toFixed(1)} points, ${Math.abs(x.dev).toFixed(1)} ${x.dev>0?'above':'below'} his average. The trade market moved him ${r.pos}${x.r0} → ${r.pos}${x.r1} (${f(x.mPct)} in rank); one game like that has been worth about ${f(x.rPct)}.`;
+  const so = {sell:"The market is paying more for one game than it's worth: a good time to sell.", hold:`One game like this has meant more than the market moved${r.pos==='RB' ? ' (for a running back it usually means more work)' : ''}: hold, or buy before the price catches up.`,
+    buy:"The market marked him down more than one game is worth: a good time to buy.", wait:"One game like this has meant more than the market moved: don't buy the dip yet; if he's yours, sell before the price catches up."}[x.kind];
+  return what+' '+so; }
+function ReactLine({r, M}){ const x = reactWindow(r, M); if(!x) return null;
+  return html`<div class="sec"><div class="eyebrow">Reaction window · ${RX_LAB[x.kind]}</div><p class="sub" style=${{margin:'4px 0 0'}}>${rxText(x, r)}</p>
+    <p class="note" style=${{margin:'4px 0 0'}}>Open for 10 days after the game. Tested on 2021-25 games; the market side is from this season's trade values only, so treat it as a lean.</p></div>`; }
 function NextYearLine({r, M}){
   if(!M || M.redraft) return null; const x = nextYear(r, M.season, M); if(!x || r.pos==='PK') return null;
   const pct = Math.round(100*(x.rel-1)), lab = pct>=8 ? 'should keep value better than most' : pct<=-8 ? 'tends to lose more value than most' : 'should move about like a typical player';
@@ -2982,7 +3022,7 @@ function Waivers({teams, me, M, cfg, mv, onOpen, L, nowV, dropCost, dropNote}){
       </tbody></table></div>
       ${!list.length ? html`<p class="note">Nobody on the board is available at this position.</p>` : null}</div>`;
 }
-function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
+function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L, onOpenP}){
   const [res, setRes] = useState(null), lid = L && L.league && L.league.league_id, [sz, setSz] = useState(()=>lid ? snoozeGet(lid) : []);
   useEffect(()=>{ setSz(lid ? snoozeGet(lid) : []); }, [lid]);
   const skip = useMemo(()=>snoozeSkip(sz), [sz]);
@@ -2993,9 +3033,14 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
   const R = useMemo(()=>{ try{ return teamReport(teams, me, M, cfg, mv, nowV, lg, L); }catch(e){ return null; } }, [teams, me, M, cfg, mv, nowV, lg, L]);
   const aud = R ? Object.fromEntries(R.audit.filter(a=>a.tag).map(a=>[a.r.k, a.tag])) : {};
   const modeFor = R && !M.redraft ? {contend:'win', closing:'win', rising:'neutral', middle:'neutral', retool:'neutral', rebuild:'rebuild'}[R.mine.dir] : null;
-  const fitLines = x => { if(!R) return []; const o = [], mineP = R.mine.pos;
+  const fitLines0 = x => { if(!R) return []; const o = [], mineP = R.mine.pos;
     x.give.forEach(r=>{ const t = aud[r.k]; if(t==='sell') o.push(`Moves ${r.n}, on your Shop list.`); else if(t==='high') o.push(`Moves ${r.n} while he's priced high.`); else if(t==='core') o.push(`Gives up ${r.n}, one of your core players: only worth it for what comes back.`); else if(t==='hold') o.push(`Sends ${r.n}, who the market undervalues: you're selling low on him.`); });
     return o; };
+  const fitLines = x => [...x.give.map(r=>{ const w = reactWindow(r, M); return w && w.kind==='sell' ? `Sells ${r.n} into a hot market: ${RX_LAB.sell} (week ${w.w}, market ${w.mPct>0?'+':''}${w.mPct}% vs about ${w.rPct>0?'+':''}${w.rPct}% earned).` : w && w.kind==='hold' ? `Careful: ${r.n} just had a big game the market hasn't fully priced (${RX_LAB.hold}).` : null; }),
+    ...x.get.map(r=>{ const w = reactWindow(r, M); return w && w.kind==='buy' ? `Buys ${r.n} after a dip the market overdid: ${RX_LAB.buy} (week ${w.w}).` : w && w.kind==='wait' ? `Careful: ${r.n}'s bad game has meant more than the market moved (${RX_LAB.wait}).` : w && w.kind==='sell' ? `Careful: you'd be buying ${r.n} right after a big game the market overpriced.` : null; }), ...fitLines0(x)].filter(Boolean);
+  // reaction windows across the league (Dec 29 2026)
+  const rxList = useMemo(()=>{ if(M.redraft) return []; const o = []; teams.forEach((t,ti)=>t.rows.forEach(r=>{ const w = reactWindow(r, M); if(w && (ti===me ? ['sell','wait'].includes(w.kind) || w.kind==='hold' : ['buy','hold'].includes(w.kind))) o.push({r, t, ti, w}); }));
+    return o.sort((a,b)=>(b.ti===me)-(a.ti===me) || b.r.v-a.r.v).slice(0, 10); }, [teams, M, RX_G.mk && RX_G.mk.at]);
   const tnv = tradesLocked(L) ? null : nowV;
   const key = teams.map(t=>t.rid+':'+t.rows.length).join(',')+'|'+me+'|'+cfg.mode+'|'+mv.src+'|'+JSON.stringify(mv.lg||0)+'|'+M.rows.length+'|'+(M.rows[0]&&M.rows[0].v)+'|'+(tnv?1:0)+'|'+sz.length;
   const redLock = !!(M.redraft && tradesLocked(L));
@@ -3033,8 +3078,12 @@ function Finder({teams, me, M, cfg, setCfg, mv, onLoad, nowV, lg, L}){
         : html`${ask.list[0].weak ? html`<p class="note warnt">Nothing they have makes your roster better for him. The deals below pay you full value, so they only make sense if you want to move him.</p>` : html`<p class="note">Best first. ${ask.list.some(x=>x.weak) ? 'The ones marked "Value only" pay full price but don\'t improve your roster.' : ''}</p>`}
           ${ask.list.map((x,i)=>html`<div key=${'a'+i}>${x.weak && !ask.list[0].weak ? html`<span class="eyebrow">Value only</span>` : null}${card(x,i)}</div>`)}`}
     </div>`;
+  const rxPanel = !rxList.length ? null : html`<div class="panel"><h2>Reaction windows</h2>
+      <p class="sub">Players whose trade price just moved more, or less, than their last game justified. Yours to sell or hold, theirs to buy.</p>
+      ${rxList.map(({r, t, ti, w})=>html`<div key=${r.k} style=${{padding:'8px 0', borderTop:'1px solid var(--line, #2a2f3a)'}}><button class="lnk nmb" onClick=${()=>onOpenP && onOpenP(r)}><${PosTag} p=${r.pos}/> <b>${r.n}</b></button> <span class="meta">${ti===me ? 'yours' : t.name} · <b>${RX_LAB[w.kind]}</b></span><p class="note" style=${{margin:'2px 0 0'}}>${rxText(w, r)}</p></div>`)}
+      <p class="note">From a test of 2021-25 games: one game has meant more than the market moves for running backs and less for receivers. Windows close 10 days after the game.</p></div>`;
   const T = teams[me];
-  return html`${askPanel}<div class="panel"><h2>Trade finder</h2>
+  return html`${askPanel}${rxPanel}<div class="panel"><h2>Trade finder</h2>
       <p class="sub">Deals that help you on this board and that the other manager should accept at market prices.</p>
       ${redLock ? html`<p class="note warnt">Trades are closed for the season in this league, and redraft rosters reset after it, so there are no deals to set up. Waivers are where you can still improve.</p>` : null}
       ${!tnv && nowV ? html`<p class="note">Trades are locked in this league until the season ends, so these are offseason deals: both starting lineups are judged on dynasty values, not on what's left of this season.</p>` : null}
@@ -4211,7 +4260,7 @@ function Trade({M, cfg, setCfg, players, slmap, fc, H, needH, hasFd, onOpen, onS
   return html`<${SleeperPanel} S=${S} M=${M} cfg=${cfg} setCfg=${setCfg} hasFd=${hasFd} teams=${teams} me=${me} setMe=${setMe} nowV=${nowV}/>
     ${connected ? html`<div class="subtabs"><${Seg} label="Trade tools" value=${view} onChange=${go} opts=${[['report','Report'],...(M.keeper ? [['keep','Keepers']] : []),['find','Trades'],['fa','Waivers'],['calc','Calculator'],['mgr','Managers'],['league','League']]}/></div>` : null}
     ${view==='report' ? html`<${Report} prof=${prof} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} nowV=${nowV} lg=${lg} L=${S.L} onOpen=${onOpen} go=${go}/>`
-      : view==='find' ? html`<${Finder} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} onLoad=${loadTrade} nowV=${nowV} lg=${lg} L=${S.L}/>`
+      : view==='find' ? html`<${Finder} teams=${teams} me=${me} M=${M} cfg=${cfg} setCfg=${setCfg} mv=${mv} onLoad=${loadTrade} nowV=${nowV} lg=${lg} L=${S.L} onOpenP=${onOpen}/>`
       : view==='fa' ? html`<${Waivers} teams=${teams} me=${me} M=${M} cfg=${cfg} mv=${mv} onOpen=${onOpen} L=${S.L} nowV=${S.L && S.L.league && S.L.league.status==='in_season' ? nowV : null} dropCost=${window.__UFFA && window.uffaDropCost ? window.uffaDropCost : null} dropNote=${window.__UFFA && window.uffaDropNote ? window.uffaDropNote : null}/>`
       : view==='keep' && M.keeper ? html`<${Keepers} teams=${teams} me=${me} M=${M} onOpen=${onOpen}/>`
       : view==='mgr' ? html`<${Managers} teams=${teams} me=${me} prof=${prof} M=${M} onOpen=${onOpen}/>`
@@ -4767,7 +4816,7 @@ function App(){
   }, [D.QB, D.RB, D.WR, D.TE, D.injuries, D.outlook]);
   const M = useMemo(()=>{
     if(!players.length) return null;
-    const adj = (D.adj&&D.adj.rows)||{}, cls = (D.classes&&D.classes.years)||{}, m = rankAll(players, {...cfg, __class:cls, __dc:(D.dc&&D.dc.rows)||null, __ecrAt:(D.meta&&D.meta.ecrAt)||null, __ecrpos:(ECRPOS_G.v = D.ecrpos||null), __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, slIndex(players, D.slmap), cfg)}, now, adj);
+    const adj = (D.adj&&D.adj.rows)||{}, cls = (D.classes&&D.classes.years)||{}, m = rankAll(players, {...cfg, __class:cls, __dc:(D.dc&&D.dc.rows)||null, __ecrAt:(D.meta&&D.meta.ecrAt)||null, __ecrpos:(ECRPOS_G.v = D.ecrpos||null), __rx:((RX_G.mk = D.mkth||null), (RX_G.sched = D.sched||null), (RX_G.inj = (D.injuries&&D.injuries.rows)||null), 0), __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, slIndex(players, D.slmap), cfg)}, now, adj);
     const w30 = D.meta && D.meta.w30;
     if(w30){   // the same board as of ~30 days ago: this season's stats through week w30, everyone 30 days younger
       const S = String(m.season), then = now - 30*864e5;
