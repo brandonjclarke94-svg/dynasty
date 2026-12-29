@@ -1539,6 +1539,15 @@ function finishBoard(out, c, cfgIn, R, N, S, now, extra){
   // chance he comes back (1 = officially retired: nothing left). The entry's games (17) already takes him out of this season.
   out.forEach(r=>{ const p = r.ovr && +r.ovr.ret; if(!(p>0)) return; const f = Math.max(0, 1 - Math.min(1, p));
     r.v *= f; if(r.base!=null) r.base *= f; r.st = {...(r.st||{}), ret:p}; if(r.st.value!=null) r.st.value *= f; if(r.st.yrs) r.st.yrs = r.st.yrs.map(y=>({...y, yv:y.yv*f})); });
+  // Next-season absence (Dec 29 2026, Deshaun Watson: out for all of 2027 after knee surgeries). An injuries entry's "next" =
+  // games of NEXT season he's expected to miss (0-17); "games" only ever covered this season. His year-by-year value has
+  // that season's share taken out (the year that holds most of next season: from late summer on that's year 1, before
+  // that year 0), and his value drops by the same amount. Later seasons are left to age and the rest of the formula.
+  if(!(extra && extra.redraft)) out.forEach(r=>{ const g = r.ovr && +r.ovr.next; if(!(g>0) || !r.st || !r.st.yrs || !r.st.yrs.length) return;
+    const yr = 365.25*864e5, ctr = Date.UTC(S+1, 10, 1), j = Math.max(0, Math.min(r.st.yrs.length-1, Math.floor((ctr - now)/yr)));
+    const tot = r.st.yrs.reduce((a,y)=>a+y.yv,0); if(!(tot>0)) return; const cut = r.st.yrs[j].yv*Math.min(1, g/17), f = Math.max(0, (tot - cut)/tot);
+    r.v *= f; if(r.base!=null) r.base *= f; r.st = {...r.st, value:(r.st.value!=null ? r.st.value*f : r.st.value), nextOut:{games:g, yr:S+1, f}, yrs:r.st.yrs.map((y,i)=>({...y, yv: i===j ? y.yv*(1-Math.min(1,g/17)) : y.yv}))};
+  });
   if(c.bb) POS.forEach(q=>{ const n = Math.max(1, (N&&N[q]) || 1); out.filter(r=>r.pos===q).sort((a,b)=>b.v-a.v).forEach((r,i)=>{ const f = bbMult(q, (i+1)/n);
     r.bbF = f; r.v *= f; if(r.base!=null) r.base *= f; if(r.st){ r.st = {...r.st, bb:f}; if(r.st.value!=null) r.st.value *= f; if(r.st.yrs) r.st.yrs = r.st.yrs.map(y=>({...y, yv:y.yv*f})); } }); });
   // Value first. Players whose values round to the same number (most often the many 0s below replacement) are ordered by how close
@@ -2377,6 +2386,7 @@ function Sheet({r, M, canEdit, onAdj, onInj, onOut, onClose, starred, onStar, H,
     <${DraftComps} r=${r} M=${M}/>
     <p class="note">${fmtSummary(M.cfg)} · ${r.dp ? 'drafted pick '+r.dp : 'draft slot unknown'}${r.pubPos ? ` · FantasyCalc price ${fmtV(r.pubV)}` : ''}</p>
     ${st.ret ? html`<p class="mktnote below">${st.ret>=1 ? 'Retired' : 'Retirement news'}: ${r.ovr && r.ovr.note ? r.ovr.note : ''}. Out for the rest of this season; his value keeps only the ${fmt(100*(1-Math.min(1,st.ret)),0)}% chance he plays again${st.ret<1 ? ' (young players who walk away usually stay retired, but some come back)' : ''}.</p>` : null}
+    ${st.nextOut ? html`<p class="mktnote below">Expected to miss ${st.nextOut.games>=17 ? 'all of' : st.nextOut.games+' games of'} next season (${st.nextOut.yr})${r.ovr && r.ovr.note ? ': '+r.ovr.note : ''}. That season's share of his value is taken out: −${fmt(100*(1-st.nextOut.f),0)}%.</p>` : null}
     ${r.pubFlag && !st.ret ? html`<p class=${'mktnote '+r.pubFlag}>The board and the public market disagree a lot here: board ${r.pos}${r.prank} (${fmtV(r.v)}), market ${r.pos}${r.pubPos} (${fmtV(r.pubV)}). ${r.pubFlag==='above' ? 'Either the market is missing something the stats show, or it knows something they don\'t (role, injury, age): worth a news check before you buy.' : 'The market likes him more than his production does: a sell candidate, unless there\'s news behind it.'}</p>` : null}
     <div class="sec"><span class="eyebrow">Profile</span><div class="charts"><${ValueHistory} r=${r} H=${H} M=${M} MK=${MK}/><${PpgChart} r=${r} M=${M}/><${CareerChart} r=${r}/></div></div>
     ${st.comp && st.comp.near && st.comp.near.length ? html`<div class="sec"><span class="eyebrow">Comparable players</span>
@@ -4037,7 +4047,7 @@ function SigTag({s}){ if(!s || s.kind==='fair') return null; return html`<span c
 // one line at the top of the player card, plus the value chain at a glance
 function Verdict({r, M}){ const s = signalOf(r), st = r.st||{}, w = r.w||{};
   const ppg = [['His record', w.den ? w.ppg : null], ['Padded', st.rookie ? null : st.shrunk], [st.rookie ? 'Draft-slot guess' : '+ draft capital', st.prior!=null && st.lam>0.005 ? st.pre : (st.rookie ? st.target : null)], ['Expected', st.ppg]].filter(x=>x[1]!=null && isFinite(x[1]));
-  const val = [['Formula', st.ecrB ? st.ecrB.before : null], ['+ experts', st.ecrB ? st.ecrB.after : null], [st.ret ? 'After retirement news' : 'Final', r.v]].filter(x=>x[1]!=null && isFinite(x[1]));
+  const val = [['Formula', st.ecrB ? st.ecrB.before : null], ['+ experts', st.ecrB ? st.ecrB.after : null], [st.ret ? 'After retirement news' : st.nextOut ? 'After missing '+st.nextOut.yr : 'Final', r.v]].filter(x=>x[1]!=null && isFinite(x[1]));
   const chip = (l, v, f) => html`<span class="vchip"><span>${l}</span><b>${f(v)}</b></span>`;
   return html`<div class="sec verdict">
     ${s ? html`<div class=${'vline '+s.kind}><b>${s.kind==='buy' ? 'Buy' : s.kind==='sell' ? 'Sell' : 'Fair'}${s.weak ? ' (weak)' : ''}${s.hit ? ' · right '+Math.round(100*s.hit)+'%' : ''}</b><span>Board's own numbers ${r.pos}${s.b} · Shown ${r.pos}${r.prank} (blended) · Experts ${r.pos}${s.e}${s.fc ? ' · FantasyCalc '+r.pos+s.fc : ''}</span></div>
