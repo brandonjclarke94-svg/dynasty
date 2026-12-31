@@ -1942,6 +1942,86 @@ function QuickFormat({cfg, setCfg, hasFd, go}){
       <${ScoringDials} cfg=${cfg} setCfg=${setCfg} hasFd=${hasFd} short=${true}/>
       <p class="note" style=${{margin:'8px 0 0'}}>Values update when you let go of a dial. Yards, touchdowns, turnovers, roster slots and team direction: <button class="lnk" onClick=${()=>go('settings/format')}>all format settings</button>. A connected Sleeper league sets all of this for you.</p></div>` : null}</div>`;
 }
+// Hub (Dec 31 2026): one daily to-do list across every Sleeper league you're in. Each league is run through the same board
+// and tools as My League (its own format and scoring, your team found by your Sleeper id), and the list gathers what to do:
+// lineup holes before kickoff, waiver pickups (the Waivers tab's moves, best ball included), IR moves that free a spot,
+// drafts coming up, and reaction windows on your players. Leagues can be switched off and back on (saved on this device).
+const HUB_SLOT = {QB:['QB'], RB:['RB'], WR:['WR'], TE:['TE'], FLEX:['RB','WR','TE'], WRRB_FLEX:['RB','WR'], REC_FLEX:['WR','TE'], SUPER_FLEX:['QB','RB','WR','TE']};
+function hubLeague(L, D, players, baseCfg, uid, now){
+  const lg = L.league, hasFd = !!(D.meta&&D.meta.fd&&(D.meta.fd.rec||D.meta.fd.rush)), cfg = {...baseCfg, ...leagueCfg(lg, hasFd)};
+  const idx = slIndex(players, D.slmap), adj = (D.adj&&D.adj.rows)||{};
+  const M = rankAll(players, {...cfg, __class:(D.classes&&D.classes.years)||{}, __dc:(D.dc&&D.dc.rows)||null, __ecrAt:(D.meta&&D.meta.ecrAt)||null, __ecrpos:D.ecrpos||null, __env:(D.meta&&D.meta.env)||null, __comps:D.comps||null, __fcRank:fcRankMap(D.fc, idx, cfg)}, now, adj);
+  const inSeason = lg.status==='in_season';
+  let nowV = null; if(inSeason && !M.redraft){ try{ const R = rankAll(players, {...cfg, league:'redraft'}, now, {}), lv = ((M.rows.find(r=>r.st && r.st.lvl) || {}).st || {}).lvl || 1, f = (R.left!=null ? R.left : 17)/17*lv; nowV = Object.fromEntries(R.rows.map(r=>[r.k, r.v*f])); }catch(e){} }
+  const teams = leagueTeams(L, M, idx, now), ro = (L.rosters||[]).find(r=>r.owner_id===uid || (r.co_owners||[]).includes(uid));
+  const me = ro ? teams.findIndex(t=>t.rid===ro.roster_id) : -1, todo = [];
+  if(me < 0) return {cfg, todo, note:"Couldn't find your team in this league."};
+  const T = teams[me], byK = Object.fromEntries(M.rows.map(r=>[r.k, r])), nv = r => nowV ? (nowV[r.k]||0) : r.v;
+  // 1. lineup: starters who are out, doubtful or on bye in the next week, and empty starting spots (not in best ball)
+  const SC = D.sched, today = new Date(now).toISOString().slice(0,10), WK = SC && SC.games ? Math.min(...SC.games.filter(g=>g[1]>=today).map(g=>g[0]), 99) : 99;
+  if(inSeason && !cfg.bb && WK < 99){
+    const playing = new Set(); SC.games.filter(g=>g[0]===WK).forEach(g=>{ playing.add(g[2]); playing.add(g[3]); });
+    const wkRows = (D.week && +D.week.wk===WK && D.week.rows) || {}, tm = r => r.team==='LAR' ? 'LA' : r.team;
+    const bad = r => !r ? 'empty' : !playing.has(tm(r)) ? 'on bye' : (wkRows[r.k] && ['out','doubtful'].includes(wkRows[r.k].status)) ? wkRows[r.k].status : (r.ovr && ovrLeft(r.ovr, now) > 0) ? 'out' : null;
+    const slots = (lg.roster_positions||[]).filter(x=>HUB_SLOT[x]), st = ro.starters || [], used = new Set(st);
+    const bench = (ro.players||[]).filter(id=>!used.has(id) && !(ro.reserve||[]).includes(id) && !(ro.taxi||[]).includes(id)).map(id=>byK[idx[id]]).filter(Boolean);
+    slots.forEach((sl, i)=>{ const id = st[i], r = id && id!=='0' ? byK[idx[id]] : null, why = id && id!=='0' && !r ? null : bad(r); if(!why) return;
+      const cand = bench.filter(b=>HUB_SLOT[sl].includes(b.pos) && !bad(b)).sort((a,b)=>nv(b)-nv(a))[0];
+      todo.push({kind:'lineup', pri:0, title: r ? `Bench ${r.n} (${why}) at ${sl.replace('SUPER_FLEX','SF').replace('_',' ')}` : `Fill your empty ${sl.replace('SUPER_FLEX','SF').replace('_',' ')} spot`,
+        body: cand ? `Start ${cand.n} (${cand.pos}${cand.team ? ', '+cand.team : ''}) instead.` : 'Nobody healthy on your bench fits that spot: check waivers below.', rows:[r, cand].filter(Boolean)});
+      if(cand) bench.splice(bench.indexOf(cand), 1); });
+  }
+  // 2. IR: a hurt player sitting on your bench while an IR spot is open
+  const irN = (lg.roster_positions||[]).filter(x=>x==='IR').length, irUsed = (ro.reserve||[]).length;
+  if(irN > irUsed){ const hurt = (ro.players||[]).filter(id=>!(ro.reserve||[]).includes(id) && !(ro.starters||[]).includes(id)).map(id=>byK[idx[id]]).filter(r=>r && (r.inj==='IR' || (r.ovr && ovrLeft(r.ovr, now) >= 4)));
+    hurt.slice(0, irN-irUsed).forEach(r=>todo.push({kind:'ir', pri:1, title:`Move ${r.n} to IR`, body:`He's out ${r.ovr && r.ovr.games>=17 ? 'for the season' : 'for several weeks'} and you have an open IR spot: moving him frees a roster spot for a pickup.`, rows:[r]})); }
+  // 3. waivers: the same moves as the Waivers tab
+  const W = waiverMoves(teams, me, M, cfg, inSeason ? nowV : null, null);
+  W.moves.slice(0, 3).forEach((x,i)=>todo.push({kind:'waiver', pri:2+i*0.1, title:`Add ${x.add.n}${x.drop ? (x.trade1st ? `, trade ${x.drop.n} first` : `, drop ${x.drop.n}`) : ' (open spot)'}`,
+    body: x.now ? `He'd start for you: lineup +${fmt(x.gainNow)} for the rest of the season.` : x.starts && x.gain>0.5 ? `He'd start for you: lineup +${fmt(x.gain)}.` : x.drop ? `Bench upgrade: ${fmt(x.add.v)} vs ${fmt(x.drop.v)} on this league's board.` : `Worth ${fmt(x.add.v)} on this league's board.`, rows:[x.add, x.drop].filter(Boolean)}));
+  // 4. reaction windows on your players (dynasty and keeper)
+  if(!M.redraft) T.rows.forEach(r=>{ const w = reactWindow(r, M); if(w && (w.kind==='sell' || w.kind==='wait')) todo.push({kind:'trade', pri:3, title:`${w.kind==='sell' ? 'Sell window' : 'Sell before his price drops'}: ${r.n}`, body:rxText(w, r).replace("don't buy the dip yet; if he's yours, sell", 'if you were going to move him, sell'), rows:[r]}); });
+  return {cfg, todo, M, me, name:T.name, W}; }
+function Hub({D, players, cfg, onOpen}){
+  const conn = lsGet('dvb.sleeper'), uid = conn && conn.uid;
+  const [lgs, setLgs] = useState(null), [off, setOff] = useState(()=>new Set(lsGet('dvb.hubOff')||[])), [res, setRes] = useState({}), [drafts, setDrafts] = useState({}), [open, setOpen] = useState(()=>lsGet('dvb.hubOpen')!==false);
+  const season = (D.meta && +D.meta.season) || new Date().getFullYear();
+  useEffect(()=>{ if(!uid) return; let dead = false;
+    (async()=>{ const got = await Promise.all([season+1, season].map(y=>slp(`user/${uid}/leagues/nfl/${y}`).catch(()=>[])));
+      const seen = new Set(), ls = [].concat(...got.map(x=>x||[])).filter(x=>x && !seen.has(x.league_id) && seen.add(x.league_id)); if(!dead) setLgs(ls); })(); return ()=>{ dead = true; }; }, [uid, season]);
+  const dataKey = [players.length, D.meta && D.meta.at, D.week && D.week.at, D.injuries && D.injuries.at].join('|');
+  useEffect(()=>{ if(!lgs || !players.length) return; let dead = false;
+    (async()=>{ for(const lg of lgs){ if(dead) return; if(off.has(lg.league_id)) continue; const lid = lg.league_id;
+        try{ const [league, rosters, users, ds] = await Promise.all([slp('league/'+lid), slp('league/'+lid+'/rosters'), slp('league/'+lid+'/users'), slp('league/'+lid+'/drafts').catch(()=>[])]);
+          await new Promise(r=>setTimeout(r, 20));   // let the page breathe between leagues
+          const out = hubLeague({league, rosters, users}, D, players, cfg, uid, Date.now());
+          const soon = (ds||[]).filter(d=>d && d.status!=='complete' && d.start_time && d.start_time - Date.now() < 7*864e5).map(d=>({t:d.start_time, type:d.type, rookie:(d.settings&&d.settings.player_type)===1 || /rookie/i.test((d.metadata&&d.metadata.name)||''), live:d.status==='drafting'}));
+          soon.forEach(d=>out.todo.unshift({kind:'draft', pri: d.live ? -1 : 1.5, title: d.live ? `Your ${d.rookie?'rookie ':''}draft is live` : `${d.rookie?'Rookie draft':'Draft'} ${new Date(d.t).toLocaleString(undefined,{weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})}`, body:'Open the Draft section with this league connected for the pick helper.', rows:[]}));
+          if(!dead) setRes(o=>({...o, [lid]:{...out, lg:league, at:Date.now(), key:dataKey}})); }
+        catch(e){ if(!dead) setRes(o=>({...o, [lid]:{err:String(e.code||e.message||e), lg}})); } } })();
+    return ()=>{ dead = true; }; }, [lgs, dataKey, JSON.stringify(cfg), off]);
+  const toggle = lid => { const s = new Set(off); s.has(lid) ? s.delete(lid) : s.add(lid); setOff(s); lsSet('dvb.hubOff', [...s]); };
+  const openLeague = lid => { lsSet('dvb.sleeper', {...conn, lid}); location.hash = '#league'; location.reload(); };
+  if(!uid) return html`<div class="panel"><h2>Today, across your leagues</h2><p class="sub">Connect your Sleeper username in My League once, and this lists what to do in every league you're in: lineup holes, waiver pickups, IR moves, drafts and trade windows.</p></div>`;
+  const on = (lgs||[]).filter(l=>!off.has(l.league_id)), items = on.flatMap(l=>{ const r = res[l.league_id]; return r && r.todo ? r.todo.map(t=>({...t, lid:l.league_id, lname:l.name})) : []; }).sort((a,b)=>a.pri-b.pri);
+  const done = on.filter(l=>res[l.league_id]).length, KIND = {lineup:'Lineup', waiver:'Waivers', ir:'IR', draft:'Draft', trade:'Trade window'};
+  const nLine = items.filter(x=>x.kind==='lineup').length;
+  return html`<div class="panel"><div style=${{display:'flex', justifyContent:'space-between', alignItems:'center', gap:'8px'}}><h2 style=${{margin:0}}>Today, across your leagues</h2>
+      <button class="btn sm" onClick=${()=>{ setOpen(!open); lsSet('dvb.hubOpen', !open); }}>${open ? 'Hide' : 'Show'}</button></div>
+    ${!open ? null : html`
+    <p class="sub">${!lgs ? 'Finding your leagues…' : `${items.length} thing${items.length===1?'':'s'} to do in ${on.length} league${on.length===1?'':'s'}${done<on.length ? ` (checking ${done+1} of ${on.length}…)` : ''}${nLine ? `, ${nLine} lineup fix${nLine===1?'':'es'} first` : ''}.`}</p>
+    ${items.map((x,i)=>html`<div key=${i} style=${{padding:'9px 0', borderTop:'1px solid var(--line, #2a2f3a)'}}>
+        <div class="meta"><span class="chip">${KIND[x.kind]}</span> <span>${x.lname}</span></div>
+        <div style=${{margin:'3px 0'}}><b>${x.title}</b></div><div class="note" style=${{margin:0}}>${x.body}</div>
+        <div style=${{display:'flex', gap:'6px', flexWrap:'wrap', marginTop:'4px'}}>${x.rows.map(r=>html`<button key=${r.k} class="lnk nmb" onClick=${()=>onOpen(r)}><${PosTag} p=${r.pos}/> ${r.n}</button>`)}<button class="lnk" onClick=${()=>openLeague(x.lid)}>Open league ›</button></div></div>`)}
+    ${lgs && !items.length && done>=on.length ? html`<p class="note">Nothing to do right now. Check back after waivers clear or news breaks.</p>` : null}
+    <details style=${{marginTop:'10px'}}><summary class="note">Leagues (${(lgs||[]).length}) · tap to switch one off or on</summary>
+      ${(lgs||[]).map(l=>{ const r = res[l.league_id], isOff = off.has(l.league_id); return html`<div key=${l.league_id} style=${{display:'flex', justifyContent:'space-between', alignItems:'center', gap:'8px', padding:'7px 0', borderTop:'1px solid var(--line, #2a2f3a)'}}>
+        <div><b>${l.name}</b><div class="note" style=${{margin:0}}>${lgSummary(l)}${r && r.err ? ' · couldn\'t load' : r && r.todo ? ` · ${r.todo.length} to do` : ''}</div></div>
+        <button class=${'btn sm'+(isOff?'':' on')} onClick=${()=>toggle(l.league_id)} aria-pressed=${!isOff} style=${{minHeight:'40px', minWidth:'64px'}}>${isOff ? 'Off' : 'On'}</button></div>`; })}
+    </details>
+    <p class="note">Each league uses its own format and scoring on this board. Lineup checks use this week's injury news and byes (not in best ball, where Sleeper sets your lineup). Switches are saved on this device.</p>`}
+  </div>`; }
 function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
   if(!M || !M.rows.length) return html`<div class="panel empty"><b>No players yet</b><span>Player stats haven't been loaded yet.</span></div>`;
   const R = M.rows, top100 = R.slice(0,100), cols = {QB:'var(--qb)', RB:'var(--rb)', WR:'var(--wr)', TE:'var(--te)'};
@@ -4919,7 +4999,7 @@ function App(){
   const pickProps = {M, classes:D.classes, canEdit, onClass:saveClass, pro:D.prospects ? (pro && pro.key===proKey ? pro : {busy:true, year:D.prospects.year}) : null, needPro:()=>setWantPro(true), rh:D.rkhist, colp:D.colprof};
   const H0 = hist && hist.key===histKey ? hist.H : null, oo = r=>setOpen(r.k);
   const page = !loaded ? html`<div class="panel empty"><b>Loading the board</b><span>Fetching the latest values.</span></div>`
-    : sec==='home' ? html`<${Dashboard} M=${M} D=${D} cfg=${cfg} setCfg=${setCfg} mine=${mine} onOpen=${oo} go=${go}/>`
+    : sec==='home' ? html`<${Hub} D=${D} players=${players} cfg=${cfg} onOpen=${oo}/><${Dashboard} M=${M} D=${D} cfg=${cfg} setCfg=${setCfg} mine=${mine} onOpen=${oo} go=${go}/>`
     : sec==='players' ? (cur==='rank' ? html`<${Board} rh=${D.rkhist} colp=${D.colprof} M=${M} status=${status} onOpen=${oo} cfg=${cfg} setCfg=${setCfg} classes=${D.classes} canEdit=${canEdit} onClass=${saveClass} mine=${mine} pro=${pickProps.pro} needPro=${pickProps.needPro}/>`
       : cur==='market' ? html`<${Market} M=${M} players=${players} D=${D} cfg=${cfg} H=${H0} needH=${()=>setWantHist(true)} onOpen=${oo}/>`
       : cur==='chart' ? html`<${Chart} M=${M} mine=${mine} onOpen=${oo}/>`
