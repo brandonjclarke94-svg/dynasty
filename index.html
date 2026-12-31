@@ -2009,17 +2009,19 @@ function Hub({D, players, cfg, onOpen}){
   return html`<div class="panel"><div style=${{display:'flex', justifyContent:'space-between', alignItems:'center', gap:'8px'}}><h2 style=${{margin:0}}>Today, across your leagues</h2>
       <button class="btn sm" onClick=${()=>{ setOpen(!open); lsSet('dvb.hubOpen', !open); }}>${open ? 'Hide' : 'Show'}</button></div>
     ${!open ? null : html`
+    ${lgs && lgs.length ? html`<div style=${{margin:'8px 0 4px'}}><span class="eyebrow">Your leagues · tap to turn one off or back on</span>
+      <div style=${{display:'flex', flexDirection:'column', gap:'6px', marginTop:'6px'}}>${lgs.map(l=>{ const r = res[l.league_id], isOff = off.has(l.league_id);
+        return html`<button key=${l.league_id} type="button" onClick=${()=>toggle(l.league_id)} aria-pressed=${!isOff}
+          style=${{display:'flex', justifyContent:'space-between', alignItems:'center', gap:'10px', width:'100%', minHeight:'48px', padding:'8px 12px', borderRadius:'10px', textAlign:'left', cursor:'pointer',
+            border:'1px solid '+(isOff ? 'var(--line, #2a2f3a)' : 'var(--accent, #3b82f6)'), background:isOff ? 'transparent' : 'rgba(59,130,246,.10)', color:'inherit', opacity:isOff ? 0.6 : 1}}>
+          <span style=${{minWidth:0}}><b style=${{display:'block', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap'}}>${l.name}</b><small class="note" style=${{margin:0}}>${lgSummary(l)}${isOff ? '' : r && r.err ? " · couldn't load" : r && r.todo ? ` · ${r.todo.length} to do` : ' · checking…'}</small></span>
+          <span style=${{flex:'0 0 auto', fontWeight:700, padding:'4px 10px', borderRadius:'999px', background:isOff ? 'var(--line, #2a2f3a)' : 'var(--accent, #3b82f6)', color:isOff ? 'inherit' : '#fff'}}>${isOff ? 'Off' : 'On'}</span></button>`; })}</div></div>` : null}
     <p class="sub">${!lgs ? 'Finding your leagues…' : `${items.length} thing${items.length===1?'':'s'} to do in ${on.length} league${on.length===1?'':'s'}${done<on.length ? ` (checking ${done+1} of ${on.length}…)` : ''}${nLine ? `, ${nLine} lineup fix${nLine===1?'':'es'} first` : ''}.`}</p>
     ${items.map((x,i)=>html`<div key=${i} style=${{padding:'9px 0', borderTop:'1px solid var(--line, #2a2f3a)'}}>
         <div class="meta"><span class="chip">${KIND[x.kind]}</span> <span>${x.lname}</span></div>
         <div style=${{margin:'3px 0'}}><b>${x.title}</b></div><div class="note" style=${{margin:0}}>${x.body}</div>
         <div style=${{display:'flex', gap:'6px', flexWrap:'wrap', marginTop:'4px'}}>${x.rows.map(r=>html`<button key=${r.k} class="lnk nmb" onClick=${()=>onOpen(r)}><${PosTag} p=${r.pos}/> ${r.n}</button>`)}<button class="lnk" onClick=${()=>openLeague(x.lid)}>Open league ›</button></div></div>`)}
     ${lgs && !items.length && done>=on.length ? html`<p class="note">Nothing to do right now. Check back after waivers clear or news breaks.</p>` : null}
-    <details style=${{marginTop:'10px'}}><summary class="note">Leagues (${(lgs||[]).length}) · tap to switch one off or on</summary>
-      ${(lgs||[]).map(l=>{ const r = res[l.league_id], isOff = off.has(l.league_id); return html`<div key=${l.league_id} style=${{display:'flex', justifyContent:'space-between', alignItems:'center', gap:'8px', padding:'7px 0', borderTop:'1px solid var(--line, #2a2f3a)'}}>
-        <div><b>${l.name}</b><div class="note" style=${{margin:0}}>${lgSummary(l)}${r && r.err ? ' · couldn\'t load' : r && r.todo ? ` · ${r.todo.length} to do` : ''}</div></div>
-        <button class=${'btn sm'+(isOff?'':' on')} onClick=${()=>toggle(l.league_id)} aria-pressed=${!isOff} style=${{minHeight:'40px', minWidth:'64px'}}>${isOff ? 'Off' : 'On'}</button></div>`; })}
-    </details>
     <p class="note">Each league uses its own format and scoring on this board. Lineup checks use this week's injury news and byes (not in best ball, where Sleeper sets your lineup). Switches are saved on this device.</p>`}
   </div>`; }
 function Dashboard({M, D, cfg, setCfg, mine, onOpen, go}){
