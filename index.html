@@ -8833,11 +8833,14 @@ function leagueTeams(L, M, idx, now){
   return teams; }
 // every team's direction, the Team report's rule: this season (record and points for, weighted up as the season goes, plus
 // this season's lineup) against the dynasty lineup and total value. Shared by the report and the trade finder.
+// Players who can't be in this week's lineup (Jan 1 2027): taxi squad and IR. They still count for the future (dynasty
+// lineups, values), but every this-season lineup leaves them out. A player you trade for arrives on your active roster.
+const activeRows = t => t && (t.taxi || t.ir) ? t.rows.filter(r=>!(t.taxi && t.taxi.has(r.k)) && !(t.ir && t.ir.has(r.k))) : (t ? t.rows : []);
 function teamDirs(teams, c, N){
   const n = teams.length, third = Math.ceil(n/3), V = r => r.v;
   const rankOf = (vals, hiGood=true) => { const o = vals.map((v,i)=>[v,i]).sort((a,b)=>hiGood ? b[0]-a[0] : a[0]-b[0]), r = new Array(vals.length); o.forEach(([,i],j)=>r[i]=j+1); return r; };
   const gp = teams.reduce((a,t)=>a+t.w+t.l+t.t,0)/Math.max(1,n);
-  const fut = teams.map(t=>lineup(t.rows, c, V)), now = teams.map(t=>lineup(t.rows, c, N));
+  const fut = teams.map(t=>lineup(t.rows, c, V)), now = teams.map(t=>lineup(activeRows(t), c, N));
   const all = teams.map((t,i)=>fut[i].tot + t.rows.filter(r=>!fut[i].used.has(r)).reduce((a,r)=>a+Math.max(0,r.v),0) + t.picks.reduce((a,p)=>a+Math.max(0,p.v),0));
   const rNowL = rankOf(now.map(x=>x.tot)), rFut = rankOf(fut.map(x=>x.tot)), rAll = rankOf(all);
   const rRec = rankOf(teams.map(t=>(t.w+0.5*t.t)/Math.max(1,t.w+t.l+t.t) + t.pf*1e-6)), rPF = rankOf(teams.map(t=>t.pf));
@@ -8971,7 +8974,7 @@ function findTrades(teams, me, c, mv, nowV, skip, opt){
   const E = (xs, f) => Math.pow(xs.reduce((a,r)=>a+tradeVal(f(r), star), 0), 1/star);
   const pool = t => [...t.rows, ...t.picks].filter(r=>r.v>=2).sort((a,b)=>b.v-a.v).slice(0, 22);
   const combos = A => { const o = A.map(x=>[x]); for(let i=0;i<A.length;i++) for(let j=i+1;j<A.length;j++) o.push([A[i], A[j]]); return o; };
-  const T = teams[me], myBase = lineup(T.rows, c, N), out = [];
+  const T = teams[me], myBase = lineup(activeRows(T), c, N), out = [];
   let A = combos(pool(T));
   if(opt){ const Y = [...T.rows, ...(T.picks||[])].find(r=>r.k===opt.must); if(!Y) return Object.assign([], {groups:[]});
     A = [[Y], ...pool(T).filter(r=>r!==Y).map(r=>[Y, r])]; }
@@ -8994,13 +8997,13 @@ function findTrades(teams, me, c, mv, nowV, skip, opt){
   const myFit0 = fitTot(T.rows, T.picks||[]);
   const fits = (recv, sent, rk, after) => { const sq = new Set(sent.filter(r=>r.pos!=='PK').map(r=>r.pos));
     return recv.every(r=>r.pos==='PK' || sq.has(r.pos) || (rk[r.pos] > top && after.used.has(r))); };
-  teams.forEach((t, ti)=>{ if(ti===me || (opt && ti!==opt.ti)) return; const theirBase = lineup(t.rows, c, N), tDir = dirOf(ti), tLam = lamOf(tDir);
+  teams.forEach((t, ti)=>{ if(ti===me || (opt && ti!==opt.ti)) return; const theirBase = lineup(activeRows(t), c, N), tDir = dirOf(ti), tLam = lamOf(tDir);
     let B = combos(pool(t)); if(opt){ const P = pool(t); for(let i=0;i<P.length;i++) for(let j=i+1;j<P.length;j++) for(let k=j+1;k<P.length;k++) B.push([P[i], P[j], P[k]]); }
     for(const give of A) for(const get of B){ if(give.length + get.length > (opt ? 4 : 3)) continue;
       const gB = E(give, V), rB = E(get, V), pkg = Math.max(gB, rB), myGain = rB - gB; if(myGain < -0.06*pkg) continue;
       const gM = E(give, mv), rM = E(get, mv), theirMk = gM - rM; if(theirMk < -0.05*Math.max(gM, rM)) continue;
       const gs = new Set(give), rs = new Set(get);
-      const mine2 = lineup([...T.rows.filter(r=>!gs.has(r)), ...get], c, N), their2 = lineup([...t.rows.filter(r=>!rs.has(r)), ...give], c, N);
+      const mine2 = lineup([...activeRows(T).filter(r=>!gs.has(r)), ...get], c, N), their2 = lineup([...activeRows(t).filter(r=>!rs.has(r)), ...give], c, N);
       const deal = new Set([...give, ...get]), nP = xs => xs.filter(r=>r.pos!=='PK').length;
       const myCut = cutCost(T, nP(get)-nP(give), deal), theirCut = cutCost(t, nP(give)-nP(get), deal);
       const myLine = mine2.tot - myBase.tot, theirLine = their2.tot - theirBase.tot;
@@ -9416,7 +9419,7 @@ function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
   const n = teams.length, V = r => r.v, N = nowV ? (r => r.pos==='PK' ? 0 : Math.max(0, nowV[r.k]||0)) : V, third = Math.ceil(n/3);
   const gp = teams.reduce((a,t)=>a+t.w+t.l+t.t,0)/Math.max(1,n);
   const rankOf = (vals, hiGood=true) => { const o = vals.map((v,i)=>[v,i]).sort((a,b)=>hiGood ? b[0]-a[0] : a[0]-b[0]), r = new Array(vals.length); o.forEach(([,i],j)=>r[i]=j+1); return r; };
-  const X = teams.map((t,i)=>{ const fut = lineup(t.rows, cfg, V), now = lineup(t.rows, cfg, N);
+  const X = teams.map((t,i)=>{ const fut = lineup(t.rows, cfg, V), now = lineup(activeRows(t), cfg, N);
     const bench = t.rows.filter(r=>!fut.used.has(r)).reduce((a,r)=>a+Math.max(0,r.v),0), pk = t.picks.reduce((a,p)=>a+Math.max(0,p.v),0);
     const st = [...fut.used], w = st.reduce((a,r)=>a+r.v,0), age = w ? st.reduce((a,r)=>a+r.v*(r.ageNow||26),0)/w : null;
     return {i, t, fut, now, bench, pk, all:fut.tot+bench+pk, age, wp:(t.w+0.5*t.t)/Math.max(1,t.w+t.l+t.t), pf:t.pf}; });
@@ -9459,7 +9462,7 @@ function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
     return {r, tag, why, st, mk, fr}; });
   // targets: players on other rosters who'd start for you at a weak spot, from teams heading the other way, not overpriced
   const myNeed = POS.filter(q=>mine.pos[q].need || mine.pos[q].rk > Math.ceil(n/2));
-  const base = lineup(T.rows, cfg, V).tot, baseN = lineup(T.rows, cfg, N).tot, wantNow = red || myDir==='contend' || myDir==='closing';
+  const base = lineup(T.rows, cfg, V).tot, baseN = lineup(activeRows(T), cfg, N).tot, wantNow = red || myDir==='contend' || myDir==='closing';
   // redraft: everyone plays for this season, so the sellers are the teams falling out of it
   const sellers = red ? ['out','bubble'] : ['rebuild','retool'];
   // targets: players another team can spare. Contending, you want this season's points from a team that's selling (players
@@ -9472,7 +9475,7 @@ function teamReport(teams, me, M, cfg, mv, nowV, lg, L){
       if(sg && sg.kind==='sell') return;
       if(!red && wantNow && front(r) < 0.45 && (r.ageNow||0) < ({QB:30, RB:26, WR:28, TE:28})[r.pos]) return;   // a seller keeps his young core
       if(!wantNow && ((r.ageNow||30) > ({QB:28, RB:25, WR:26, TE:27})[r.pos] || x.now.used.has(r))) return;   // a contender won't move a starter
-      const gain = (wantNow ? lineup([...T.rows, r], cfg, N).tot - baseN : lineup([...T.rows, r], cfg, V).tot - base);
+      const gain = (wantNow ? lineup([...activeRows(T), r], cfg, N).tot - baseN : lineup([...T.rows, r], cfg, V).tot - base);
       if(gain <= 0.5) return; const mk = mv ? mv(r) : r.v;
       targets.push({r, x, gain, mk, cheap: r.v/Math.max(1,mk), sg}); }); });
   targets.sort((a,b)=>(b.gain*Math.min(1.3, b.cheap)) - (a.gain*Math.min(1.3, a.cheap)));
@@ -9501,7 +9504,7 @@ function applyTrade(teams, x, me){
   return T; }
 function teamRanks(teams, me, cfg, nowV){
   const V = r => r.v, N = nowV ? (r => r.pos==='PK' ? 0 : Math.max(0, nowV[r.k]||0)) : V;
-  const fut = teams.map(t=>lineup(t.rows, cfg, V)), now = teams.map(t=>lineup(t.rows, cfg, N));
+  const fut = teams.map(t=>lineup(t.rows, cfg, V)), now = teams.map(t=>lineup(activeRows(t), cfg, N));
   const all = teams.map((t,i)=>fut[i].tot + t.rows.filter(r=>!fut[i].used.has(r)).reduce((a,r)=>a+Math.max(0,r.v),0) + t.picks.reduce((a,p)=>a+Math.max(0,p.v),0));
   const rk = vals => 1 + vals.filter(v=>v > vals[me]).length, pos = {};
   POS.forEach(q=>{ pos[q] = 1 + fut.filter(f=>f.by[q] > fut[me].by[q]).length; });
@@ -10191,6 +10194,8 @@ function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
   const uid = S0.conn && S0.conn.uid, L = S0.L;
   const rostered = useMemo(()=>{ if(!L || !L.rosters) return null; const s = new Set(); L.rosters.forEach(r=>(r.players||[]).forEach(id=>{ const k = idx[id]; if(k) s.add(k); })); return s; }, [L, idx]);
   const mine = useMemo(()=>{ if(!L || !L.rosters || !uid) return null; const r = L.rosters.find(x=>x.owner_id===uid || (x.co_owners||[]).includes(uid)); return r ? new Set((r.players||[]).map(id=>idx[id]).filter(Boolean)) : null; }, [L, uid, idx]);
+  // who can be in this week's lineup: your roster minus taxi squad and IR
+  const active = useMemo(()=>{ if(!L || !L.rosters || !uid) return null; const r = L.rosters.find(x=>x.owner_id===uid || (x.co_owners||[]).includes(uid)); if(!r) return null; const held = new Set([...(r.taxi||[]), ...(r.reserve||[])]); return new Set((r.players||[]).filter(id=>!held.has(id)).map(id=>idx[id]).filter(Boolean)); }, [L, uid, idx]);
   const slOf = useMemo(()=>{ const m = {}; Object.entries(idx).forEach(([sid, k])=>{ m[k] = sid; }); return m; }, [idx]);
   if(!sc) return html`<div class="panel empty"><b>Schedule not loaded yet</b><span>The next data refresh adds this week's schedule and betting lines.</span></div>`;
   if(!W) return html`<div class="panel empty"><b>No games left this season</b><span>Weekly projections come back with next season's schedule.</span></div>`;
@@ -10210,10 +10215,11 @@ function ThisWeek({M, players, cfg, D, onOpen, forceSub}){
   if(sub==='usage') return html`<${UsageView} players=${players} season=${season} cfg=${cfg} M=${M} onOpen=${onOpen} head=${head} mine=${mine} sched=${sc}/>`;
   if(sub==='lineup'){
     if(!mine) return html`${head}<div class="panel phead"><${Title} t="My lineup"/></div><${Backs}/><div class="panel empty"><b>Connect your Sleeper league</b><span>On the Trade tab: enter your username and pick a league. Your best lineup for week ${W.wk} shows up here.</span></div>`;
-    const my = P.filter(x=>mine.has(x.p.k)), rows = my.map(x=>({...x, pos:x.p.pos})), lu = lineup(rows, cfg, r=>r.proj), st = rows.filter(r=>lu.used.has(r)).sort((a,b)=>POS.indexOf(a.pos)-POS.indexOf(b.pos) || b.proj-a.proj), bn = rows.filter(r=>!lu.used.has(r)).sort((a,b)=>b.proj-a.proj);
+    const my = P.filter(x=>(active||mine).has(x.p.k)), rows = my.map(x=>({...x, pos:x.p.pos})), lu = lineup(rows, cfg, r=>r.proj), st = rows.filter(r=>lu.used.has(r)).sort((a,b)=>POS.indexOf(a.pos)-POS.indexOf(b.pos) || b.proj-a.proj), bn = rows.filter(r=>!lu.used.has(r)).sort((a,b)=>b.proj-a.proj);
     const fa = P.filter(x=>!x.why && isFree(x)), up = st.map(s=>{ const b = fa.filter(x=>x.p.pos===s.pos).sort((a,b)=>b.proj-a.proj)[0]; return b && b.proj > s.proj + 1.5 ? {s, b} : null; }).filter(Boolean);
     return html`${head}<div class="panel phead"><${Title} t=${"Week "+W.wk+" lineup"}/><p class="sub">Your highest-projected lineup in ${L.league ? L.league.name : 'your league'}: ${fmt(lu.tot,1)} points projected.</p></div>
       <div class="panel list" style=${{padding:0}}><div class="eyebrow" style=${{padding:'10px 14px 0'}}>Start</div>${st.map((x,i)=>row(x,i))}<div class="eyebrow" style=${{padding:'10px 14px 0'}}>Bench</div>${bn.map((x,i)=>row(x,i))}</div>
+      ${active && mine && mine.size > active.size ? html`<p class="note">Not in the lineup: ${M.rows.filter(r=>mine.has(r.k) && !active.has(r.k)).map(r=>r.n).join(', ')} (taxi squad or IR: they can't start until you move them).</p>` : null}
       ${up.length ? html`<div class="panel"><span class="eyebrow">Free agents who'd outscore a starter</span>${up.map(({s,b})=>html`<div class="note" key=${b.p.k}><b>${b.p.n}</b> (${fmt(b.proj,1)}) over ${s.p.n} (${fmt(s.proj,1)})</div>`)}</div>` : null}${note}`; }
   if(sub==='pick'){
     // Pickups: free agents with a reason to add them now, each with what history says usually happens next.
